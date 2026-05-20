@@ -1,0 +1,6 @@
+{
+  "status": "experimental",
+  "summary": "Validated CLI surface (`onboard --non-interactive`, `agent --json`), but still pending a live model-auth E2E run.",
+  "validatedAt": null,
+  "validationCommand": "cd runtime/daemon && OPENAI_API_KEY_FILE=/path/to/openai-key.txt npm run validate:openclaw"
+}

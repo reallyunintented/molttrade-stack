@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: MoltTrade MM API
+  version: 0.1.0
+  description: "Relayer ↔ Market Maker interface. The relayer forwards RFQ requests to the MM; the MM responds with signed firm quotes."
+
+servers:
+  - url: http://localhost:4000
+
+# Auth is carried via EIP-712 signatures embedded in request bodies, not HTTP security schemes.
+security: []
+
+paths:
+  /mm/rfq:
+    post:
+      summary: Submit an RFQ to the MM
+      operationId: submitMMRFQ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RFQRequest'
+      responses:
+        '200':
+          description: Firm quote returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MMQuoteResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+        '422':
+          description: Unprocessable entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+        '503':
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+
+components:
+  schemas:
+    Address:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{40}$"
+
+    AmountString:
+      type: string
+      description: Decimal string
+
+    RequestId:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{64}$"
+
+    Signature:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{130}$"
+
+    TxHash:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{64}$"
+
+    SettlementIntentRef:
+      type: object
+      required:
+        - owner
+        - sellToken
+        - sellAmount
+        - buyToken
+        - minBuyAmount
+        - counterparty
+        - nonce
+        - deadline
+        - policyNonce
+      properties:
+        owner:
+          $ref: '#/components/schemas/Address'
+        sellToken:
+          $ref: '#/components/schemas/Address'
+        sellAmount:
+          $ref: '#/components/schemas/AmountString'
+        buyToken:
+          $ref: '#/components/schemas/Address'
+        minBuyAmount:
+          $ref: '#/components/schemas/AmountString'
+        counterparty:
+          $ref: '#/components/schemas/Address'
+        nonce:
+          type: string
+          description: Decimal string
+        deadline:
+          type: integer
+          description: Unix timestamp
+        policyNonce:
+          type: string
+          description: Decimal string
+
+    SignedIntentEnvelope:
+      type: object
+      required:
+        - chainId
+        - settlementContract
+        - intent
+        - signature
+      properties:
+        chainId:
+          type: integer
+          example: 8453
+        settlementContract:
+          $ref: '#/components/schemas/Address'
+        intent:
+          $ref: '#/components/schemas/SettlementIntentRef'
+        signature:
+          $ref: '#/components/schemas/Signature'
+
+    RFQRequest:
+      type: object
+      required:
+        - requestId
+        - chainId
+        - settlementContract
+        - agentOwner
+        - sellToken
+        - sellAmount
+        - buyToken
+        - minBuyAmount
+        - createdAt
+        - expiresAt
+        - requestSignature
+      properties:
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        chainId:
+          type: integer
+          example: 8453
+        settlementContract:
+          $ref: '#/components/schemas/Address'
+        agentOwner:
+          $ref: '#/components/schemas/Address'
+        sellToken:
+          $ref: '#/components/schemas/Address'
+        sellAmount:
+          $ref: '#/components/schemas/AmountString'
+        buyToken:
+          $ref: '#/components/schemas/Address'
+        minBuyAmount:
+          $ref: '#/components/schemas/AmountString'
+        createdAt:
+          type: integer
+          description: Unix timestamp
+        expiresAt:
+          type: integer
+          description: Unix timestamp
+        requestSignature:
+          $ref: '#/components/schemas/Signature'
+
+    MMQuoteResponse:
+      type: object
+      required:
+        - requestId
+        - mmSignedIntent
+      properties:
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        mmSignedIntent:
+          $ref: '#/components/schemas/SignedIntentEnvelope'
+
+    RFQErrorCode:
+      type: string
+      enum:
+        - no_maker_available
+        - quote_expired
+        - policy_failed
+        - policy_violation
+        - rate_limited
+        - nonce_stale
+        - simulation_failed
+        - intent_mismatch
+        - tx_reverted
+
+    RFQFailure:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+      properties:
+        quoteId:
+          type: string
+        requestId:
+          type: string
+        code:
+          $ref: '#/components/schemas/RFQErrorCode'
+        message:
+          type: string
+        retryable:
+          type: boolean

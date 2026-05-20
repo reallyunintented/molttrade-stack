@@ -1,0 +1,25 @@
+{
+  "name": "@molttrade/agent-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run test/unit",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@molttrade/api": "file:../../api",
+    "@molttrade/network-service": "file:../../services/network",
+    "viem": "^2.21.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "referenceChainId": 1,
+  "assets": [
+    {
+      "chainId": 8453,
+      "token": "0x4200000000000000000000000000000000000006",
+      "assetId": "WETH",
+      "kind": "wrapped",
+      "referenceAssetId": "ETH"
+    },
+    {
+      "chainId": 8453,
+      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "assetId": "USDC",
+      "kind": "stable",
+      "pegReferenceAssetId": "USD"
+    }
+  ],
+  "feeds": [
+    {
+      "baseAssetId": "ETH",
+      "quoteAssetId": "USD",
+      "feedAddress": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
+    }
+  ],
+  "composeThroughAssets": []
+}

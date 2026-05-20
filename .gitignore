@@ -1,0 +1,46 @@
+.DS_Store
+Thumbs.db
+
+# Common local/editor noise
+.idea/
+.vscode/
+.codex
+*.swp
+*.swo
+
+# Future contract/build artifacts
+out/
+cache/
+broadcast/
+artifacts/
+node_modules/
+dist/
+build/
+coverage/
+*.log
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+.local/
+
+# Local runtime state and snapshots
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.bundle
+bots/*/.*-state.json
+runtime/daemon/.daemon-audit.jsonl
+runtime/daemon/.daemon-state.json
+runtime/daemon/.daemon-audit*.jsonl
+runtime/daemon/.daemon-decisions/
+alpha/session-*.jsonl
+alpha/session-*-state.json
+alpha/local-pre-ship.latest.json
+alpha/screenshots-*/
+ops/
+archive/
+docs/decisions/

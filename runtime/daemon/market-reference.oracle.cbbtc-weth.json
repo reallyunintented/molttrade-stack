@@ -1,0 +1,27 @@
+{
+  "referenceChainId": 1,
+  "assets": [
+    {
+      "chainId": 8453,
+      "token": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
+      "assetId": "cbBTC",
+      "kind": "wrapped",
+      "referenceAssetId": "BTC"
+    },
+    {
+      "chainId": 8453,
+      "token": "0x4200000000000000000000000000000000000006",
+      "assetId": "WETH",
+      "kind": "wrapped",
+      "referenceAssetId": "ETH"
+    }
+  ],
+  "feeds": [
+    {
+      "baseAssetId": "ETH",
+      "quoteAssetId": "BTC",
+      "feedAddress": "0xAc559F25B1619171CbC396a50854A3240b6A4e99"
+    }
+  ],
+  "composeThroughAssets": []
+}

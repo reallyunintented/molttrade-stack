@@ -1,0 +1,38 @@
+{
+  "name": "@molttrade/relayer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "start": "tsx src/main.ts",
+    "local:bootstrap": "tsx scripts/local-bootstrap.ts",
+    "local:pre-ship": "bash ../scripts/local-pre-ship.sh",
+    "test": "vitest run test/unit test/integration",
+    "test:watch": "vitest",
+    "test:e2e": "RUN_E2E=1 vitest run test/e2e",
+    "smoke": "tsx scripts/smoke.ts",
+    "smoke:runtime-context": "tsx scripts/smoke-runtime-context.ts",
+    "smoke:recovery-a": "tsx scripts/smoke-recovery-a.ts",
+    "smoke:recovery-b": "tsx scripts/smoke-recovery-b.ts",
+    "smoke:recovery-c": "tsx scripts/smoke-recovery-c.ts",
+    "smoke:all": "tsx scripts/smoke-all.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "better-sqlite3": "^11.0.0",
+    "dotenv": "^16.0.0",
+    "drizzle-orm": "^0.38.0",
+    "hono": "^4.6.0",
+    "viem": "^2.21.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
+    "@types/node": "^22.0.0",
+    "drizzle-kit": "^0.30.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

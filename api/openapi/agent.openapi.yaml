@@ -1,0 +1,504 @@
+openapi: 3.0.3
+info:
+  title: MoltTrade Agent API
+  version: 0.1.0
+  description: "Agent ↔ Relayer RFQ interface. Agents submit RFQ requests, receive firm quotes, accept quotes, and poll for settlement status."
+
+servers:
+  - url: http://localhost:3000
+
+# Auth is carried via EIP-712 signatures embedded in request bodies, not HTTP security schemes.
+security: []
+
+paths:
+  /peers/{peerOwner}/rfq:
+    post:
+      summary: Submit an RFQ to a specific peer
+      operationId: submitPeerRFQ
+      parameters:
+        - name: peerOwner
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Address'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RFQRequest'
+      responses:
+        '200':
+          description: Firm quote returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirmQuote'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+        '422':
+          description: Unprocessable entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+        '503':
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+
+  /rfq/{quoteId}/accept:
+    post:
+      summary: Accept a firm quote
+      operationId: acceptQuote
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptedQuote'
+      responses:
+        '200':
+          description: Quote accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQStatusAccepted'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+        '422':
+          description: Unprocessable entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQFailure'
+        '409':
+          description: Quote is no longer in the quoted state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQStatus'
+
+  /rfq/{quoteId}/status:
+    get:
+      summary: Poll RFQ status
+      operationId: getRFQStatus
+      parameters:
+        - name: quoteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Current RFQ status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RFQStatus'
+
+components:
+  schemas:
+    Address:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{40}$"
+
+    AmountString:
+      type: string
+      description: Decimal string
+
+    RequestId:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{64}$"
+
+    Signature:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{130}$"
+
+    TxHash:
+      type: string
+      pattern: "^0x[0-9a-fA-F]{64}$"
+
+    SettlementIntentRef:
+      type: object
+      required:
+        - owner
+        - sellToken
+        - sellAmount
+        - buyToken
+        - minBuyAmount
+        - counterparty
+        - nonce
+        - deadline
+        - policyNonce
+      properties:
+        owner:
+          $ref: '#/components/schemas/Address'
+        sellToken:
+          $ref: '#/components/schemas/Address'
+        sellAmount:
+          $ref: '#/components/schemas/AmountString'
+        buyToken:
+          $ref: '#/components/schemas/Address'
+        minBuyAmount:
+          $ref: '#/components/schemas/AmountString'
+        counterparty:
+          $ref: '#/components/schemas/Address'
+        nonce:
+          type: string
+          description: Decimal string
+        deadline:
+          type: integer
+          description: Unix timestamp
+        policyNonce:
+          type: string
+          description: Decimal string
+
+    SignedIntentEnvelope:
+      type: object
+      required:
+        - chainId
+        - settlementContract
+        - intent
+        - signature
+      properties:
+        chainId:
+          type: integer
+          example: 8453
+        settlementContract:
+          $ref: '#/components/schemas/Address'
+        intent:
+          $ref: '#/components/schemas/SettlementIntentRef'
+        signature:
+          $ref: '#/components/schemas/Signature'
+
+    RFQRequest:
+      type: object
+      required:
+        - requestId
+        - chainId
+        - settlementContract
+        - agentOwner
+        - sellToken
+        - sellAmount
+        - buyToken
+        - minBuyAmount
+        - createdAt
+        - expiresAt
+        - requestSignature
+      properties:
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        chainId:
+          type: integer
+          example: 8453
+        settlementContract:
+          $ref: '#/components/schemas/Address'
+        agentOwner:
+          $ref: '#/components/schemas/Address'
+        sellToken:
+          $ref: '#/components/schemas/Address'
+        sellAmount:
+          $ref: '#/components/schemas/AmountString'
+        buyToken:
+          $ref: '#/components/schemas/Address'
+        minBuyAmount:
+          $ref: '#/components/schemas/AmountString'
+        createdAt:
+          type: integer
+          description: Unix timestamp
+        expiresAt:
+          type: integer
+          description: Unix timestamp
+        requestSignature:
+          $ref: '#/components/schemas/Signature'
+
+    FirmQuote:
+      type: object
+      required:
+        - requestId
+        - quoteId
+        - mmOwner
+        - mmSignedIntent
+        - expiresAt
+      properties:
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        quoteId:
+          type: string
+          format: uuid
+        mmOwner:
+          $ref: '#/components/schemas/Address'
+        mmSignedIntent:
+          $ref: '#/components/schemas/SignedIntentEnvelope'
+        expiresAt:
+          type: integer
+          description: Unix timestamp
+
+    AcceptedQuote:
+      type: object
+      required:
+        - quoteId
+        - agentSignedIntent
+      properties:
+        quoteId:
+          type: string
+          format: uuid
+        agentSignedIntent:
+          $ref: '#/components/schemas/SignedIntentEnvelope'
+
+    SettlementReceipt:
+      type: object
+      required:
+        - txHash
+        - blockNumber
+        - logIndex
+        - ownerA
+        - ownerB
+        - tokenA
+        - tokenB
+        - amountA
+        - amountB
+        - gasUsed
+        - settledAt
+      properties:
+        txHash:
+          $ref: '#/components/schemas/TxHash'
+        blockNumber:
+          type: integer
+        logIndex:
+          type: integer
+        ownerA:
+          $ref: '#/components/schemas/Address'
+        ownerB:
+          $ref: '#/components/schemas/Address'
+        tokenA:
+          $ref: '#/components/schemas/Address'
+        tokenB:
+          $ref: '#/components/schemas/Address'
+        amountA:
+          $ref: '#/components/schemas/AmountString'
+        amountB:
+          $ref: '#/components/schemas/AmountString'
+        gasUsed:
+          type: integer
+        settledAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQErrorCode:
+      type: string
+      enum:
+        - no_maker_available
+        - quote_expired
+        - policy_failed
+        - policy_violation
+        - rate_limited
+        - nonce_stale
+        - simulation_failed
+        - intent_mismatch
+        - tx_reverted
+
+    RFQFailure:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+      properties:
+        quoteId:
+          type: string
+        requestId:
+          type: string
+        code:
+          $ref: '#/components/schemas/RFQErrorCode'
+        message:
+          type: string
+        retryable:
+          type: boolean
+
+    RFQStatusQuoted:
+      type: object
+      required:
+        - state
+        - quoteId
+        - requestId
+        - firmQuote
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [quoted]
+        quoteId:
+          type: string
+          format: uuid
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        firmQuote:
+          $ref: '#/components/schemas/FirmQuote'
+        updatedAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQStatusAccepted:
+      type: object
+      required:
+        - state
+        - quoteId
+        - requestId
+        - firmQuote
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [accepted]
+        quoteId:
+          type: string
+          format: uuid
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        firmQuote:
+          $ref: '#/components/schemas/FirmQuote'
+        updatedAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQStatusSubmitted:
+      type: object
+      required:
+        - state
+        - quoteId
+        - requestId
+        - firmQuote
+        - txHash
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [submitted]
+        quoteId:
+          type: string
+          format: uuid
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        firmQuote:
+          $ref: '#/components/schemas/FirmQuote'
+        txHash:
+          $ref: '#/components/schemas/TxHash'
+        updatedAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQStatusSettled:
+      type: object
+      required:
+        - state
+        - quoteId
+        - requestId
+        - firmQuote
+        - txHash
+        - receipt
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [settled]
+        quoteId:
+          type: string
+          format: uuid
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        firmQuote:
+          $ref: '#/components/schemas/FirmQuote'
+        txHash:
+          $ref: '#/components/schemas/TxHash'
+        receipt:
+          $ref: '#/components/schemas/SettlementReceipt'
+        updatedAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQStatusFailed:
+      type: object
+      required:
+        - state
+        - quoteId
+        - requestId
+        - failure
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [failed]
+        quoteId:
+          type: string
+          format: uuid
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        txHash:
+          $ref: '#/components/schemas/TxHash'
+        blockNumber:
+          type: integer
+        gasUsed:
+          $ref: '#/components/schemas/AmountString'
+        failure:
+          $ref: '#/components/schemas/RFQFailure'
+        updatedAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQStatusExpired:
+      type: object
+      required:
+        - state
+        - quoteId
+        - requestId
+        - updatedAt
+      properties:
+        state:
+          type: string
+          enum: [expired]
+        quoteId:
+          type: string
+          format: uuid
+        requestId:
+          $ref: '#/components/schemas/RequestId'
+        updatedAt:
+          type: integer
+          description: Unix timestamp
+
+    RFQStatus:
+      oneOf:
+        - $ref: '#/components/schemas/RFQStatusQuoted'
+        - $ref: '#/components/schemas/RFQStatusAccepted'
+        - $ref: '#/components/schemas/RFQStatusSubmitted'
+        - $ref: '#/components/schemas/RFQStatusSettled'
+        - $ref: '#/components/schemas/RFQStatusFailed'
+        - $ref: '#/components/schemas/RFQStatusExpired'
+      discriminator:
+        propertyName: state
+        mapping:
+          quoted: '#/components/schemas/RFQStatusQuoted'
+          accepted: '#/components/schemas/RFQStatusAccepted'
+          submitted: '#/components/schemas/RFQStatusSubmitted'
+          settled: '#/components/schemas/RFQStatusSettled'
+          failed: '#/components/schemas/RFQStatusFailed'
+          expired: '#/components/schemas/RFQStatusExpired'

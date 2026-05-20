@@ -1,0 +1,34 @@
+{
+  "referenceChainId": 1,
+  "assets": [
+    {
+      "chainId": 8453,
+      "token": "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2",
+      "assetId": "USDT",
+      "kind": "stable",
+      "pegReferenceAssetId": "USD"
+    },
+    {
+      "chainId": 8453,
+      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "assetId": "USDC",
+      "kind": "stable",
+      "pegReferenceAssetId": "USD"
+    }
+  ],
+  "feeds": [
+    {
+      "baseAssetId": "USDT",
+      "quoteAssetId": "USD",
+      "feedAddress": "0x3E7d1eAB13ad0104d2750B8863b489D65364e32D"
+    },
+    {
+      "baseAssetId": "USDC",
+      "quoteAssetId": "USD",
+      "feedAddress": "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6"
+    }
+  ],
+  "composeThroughAssets": [
+    "USD"
+  ]
+}
