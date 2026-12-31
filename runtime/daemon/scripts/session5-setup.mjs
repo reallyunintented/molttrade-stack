@@ -55,6 +55,10 @@ const ERC20_ABI = [
   { name: "balanceOf", type: "function", inputs: [{ name: "account", type: "address" }], outputs: [{ type: "uint256" }], stateMutability: "view" },
 ];
 
+// Total the agent may sell of tokenA, tokenB (18 decimals) and tokenC (6 decimals).
+// Keep in sync with session5-sync-policy.mjs.
+const SELL_BUDGETS = [1_000_000n * 10n ** 18n, 1_000_000n * 10n ** 18n, 1_000_000n * 10n ** 6n];
+
 const POLICY_ABI = [
   {
     name: "setPolicy",
@@ -67,6 +71,7 @@ const POLICY_ABI = [
       { name: "addrs", type: "tuple", components: [
         { name: "allowedSellTokens", type: "address[]" },
         { name: "maxSellAmountsPerToken", type: "uint256[]" },
+        { name: "totalSellBudgetsPerToken", type: "uint256[]" },
         { name: "allowedBuyTokens", type: "address[]" },
         { name: "allowedCounterparties", type: "address[]" },
       ]},
@@ -132,6 +137,7 @@ const takerPolicyHash = await takerClient.writeContract({
     {
       allowedSellTokens: [TOKEN_A, TOKEN_B, tokenC],
       maxSellAmountsPerToken: [0n, 0n, 0n],
+      totalSellBudgetsPerToken: SELL_BUDGETS,
       allowedBuyTokens: [TOKEN_A, TOKEN_B, tokenC],
       allowedCounterparties: [],
     },
@@ -150,6 +156,7 @@ const makerPolicyHash = await makerClient.writeContract({
     {
       allowedSellTokens: [TOKEN_A, TOKEN_B, tokenC],
       maxSellAmountsPerToken: [0n, 0n, 0n],
+      totalSellBudgetsPerToken: SELL_BUDGETS,
       allowedBuyTokens: [TOKEN_A, TOKEN_B, tokenC],
       allowedCounterparties: [],
     },

@@ -2,6 +2,7 @@
 pragma solidity 0.8.24;
 
 import "forge-std/Test.sol";
+import "./Budgets.sol";
 import "../src/PolicyRegistry.sol";
 import "../src/types/MoltTradeTypes.sol";
 
@@ -34,6 +35,7 @@ contract PolicyRegistryTest is Test {
         return PolicyAddresses({
             allowedSellTokens: sell,
             maxSellAmountsPerToken: sellCaps,
+            totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
             allowedBuyTokens: buy,
             allowedCounterparties: cp
         });
@@ -145,6 +147,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: sellCaps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp
             })
@@ -164,6 +167,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: sell,
             maxSellAmountsPerToken: _defaultAddrs().maxSellAmountsPerToken,
+            totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
             allowedBuyTokens: buy,
             allowedCounterparties: cp
         });
@@ -182,6 +186,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: sell,
             maxSellAmountsPerToken: _defaultAddrs().maxSellAmountsPerToken,
+            totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
             allowedBuyTokens: buy,
             allowedCounterparties: cp
         });
@@ -317,6 +322,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: sell,
             maxSellAmountsPerToken: sellCaps,
+            totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
             allowedBuyTokens: _defaultAddrs().allowedBuyTokens,
             allowedCounterparties: _defaultAddrs().allowedCounterparties
         });
@@ -339,6 +345,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: _defaultAddrs().allowedSellTokens,
             maxSellAmountsPerToken: _defaultAddrs().maxSellAmountsPerToken,
+            totalSellBudgetsPerToken: unlimitedBudgets(_defaultAddrs().allowedSellTokens.length),
             allowedBuyTokens: buy,
             allowedCounterparties: _defaultAddrs().allowedCounterparties
         });
@@ -361,6 +368,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: _defaultAddrs().allowedSellTokens,
             maxSellAmountsPerToken: _defaultAddrs().maxSellAmountsPerToken,
+            totalSellBudgetsPerToken: unlimitedBudgets(_defaultAddrs().allowedSellTokens.length),
             allowedBuyTokens: _defaultAddrs().allowedBuyTokens,
             allowedCounterparties: cp
         });
@@ -384,6 +392,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: sell,
             maxSellAmountsPerToken: sellCaps,
+            totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
             allowedBuyTokens: _defaultAddrs().allowedBuyTokens,
             allowedCounterparties: _defaultAddrs().allowedCounterparties
         });
@@ -408,6 +417,7 @@ contract PolicyRegistryTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: sell,
             maxSellAmountsPerToken: sellCaps,
+            totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
             allowedBuyTokens: _defaultAddrs().allowedBuyTokens,
             allowedCounterparties: _defaultAddrs().allowedCounterparties
         });
@@ -470,6 +480,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: caps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp
             })
@@ -499,6 +510,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: caps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp
             })
@@ -525,6 +537,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: caps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp
             })
@@ -541,6 +554,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: caps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp2
             })
@@ -566,6 +580,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: caps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp
             })
@@ -598,6 +613,7 @@ contract PolicyRegistryTest is Test {
             PolicyAddresses({
                 allowedSellTokens: sell,
                 maxSellAmountsPerToken: caps,
+                totalSellBudgetsPerToken: unlimitedBudgets(sell.length),
                 allowedBuyTokens: buy,
                 allowedCounterparties: cp
             })
@@ -605,5 +621,55 @@ contract PolicyRegistryTest is Test {
 
         assertTrue(registry.checkTrade(owner, tokenA, tokenB, 5000e18, counterparty));
         assertFalse(registry.checkTrade(owner, tokenA, tokenB, 5001e18, counterparty));
+    }
+
+    // ── total sell budget ─────────────────────────────────────────────────────
+
+    function test_sellBudget_returnsBudgetAndVersion() public {
+        PolicyAddresses memory addrs = _defaultAddrs();
+        addrs.totalSellBudgetsPerToken[0] = 5000e18;
+        vm.prank(owner);
+        registry.setPolicy(_defaultConfig(), addrs);
+        (uint256 budget, uint64 version) = registry.sellBudget(owner, tokenA);
+        assertEq(budget, 5000e18);
+        assertEq(version, 1);
+    }
+
+    function test_sellBudget_isZeroForUnlistedToken() public {
+        vm.prank(owner);
+        registry.setPolicy(_defaultConfig(), _defaultAddrs());
+        (uint256 budget,) = registry.sellBudget(owner, tokenB);
+        assertEq(budget, 0);
+    }
+
+    function test_sellBudget_onlySetPolicyChangesVersion() public {
+        vm.startPrank(owner);
+        registry.setPolicy(_defaultConfig(), _defaultAddrs());
+        registry.pausePolicy();
+        registry.unpausePolicy();
+        (, uint64 afterPause) = registry.sellBudget(owner, tokenA);
+        assertEq(afterPause, 1);
+        registry.setPolicy(_defaultConfig(), _defaultAddrs());
+        (, uint64 afterRenewal) = registry.sellBudget(owner, tokenA);
+        assertEq(afterRenewal, 2);
+        vm.stopPrank();
+    }
+
+    function test_setPolicy_rejectsZeroBudget() public {
+        PolicyAddresses memory addrs = _defaultAddrs();
+        addrs.totalSellBudgetsPerToken[0] = 0;
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(PolicyRegistry.ZeroSellBudget.selector, tokenA));
+        registry.setPolicy(_defaultConfig(), addrs);
+    }
+
+    function test_setPolicy_rejectsBudgetLengthMismatch() public {
+        PolicyAddresses memory addrs = _defaultAddrs();
+        addrs.totalSellBudgetsPerToken = new uint256[](0);
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(PolicyRegistry.SellTokenBudgetLengthMismatch.selector, 1, 0)
+        );
+        registry.setPolicy(_defaultConfig(), addrs);
     }
 }

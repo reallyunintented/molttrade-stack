@@ -16,6 +16,9 @@ import {
 import { upsertAgentProfile } from "../src/profile/repository.js";
 import { upsertOwnerPolicy } from "../src/db/policy.js";
 
+// Keep in sync with relayer/test/e2e/deploy.ts.
+const LOCAL_SELL_BUDGET = (1_000_000n * 10n ** 18n).toString();
+
 const ManifestSchema = z.object({
   chainId: z.number().int().positive(),
   contracts: z.object({
@@ -244,6 +247,7 @@ async function main(): Promise<void> {
     validUntil: 0,
     allowedSellTokens: [manifest.contracts.tokenA, manifest.contracts.tokenB],
     maxSellAmountsPerToken: ["0", "0"],
+    totalSellBudgetsPerToken: [LOCAL_SELL_BUDGET, LOCAL_SELL_BUDGET],
     allowedBuyTokens: [manifest.contracts.tokenA, manifest.contracts.tokenB],
     allowedCounterparties: [],
     updatedAt: now,
@@ -259,6 +263,7 @@ async function main(): Promise<void> {
     validUntil: 0,
     allowedSellTokens: [manifest.contracts.tokenA, manifest.contracts.tokenB],
     maxSellAmountsPerToken: ["0", "0"],
+    totalSellBudgetsPerToken: [LOCAL_SELL_BUDGET, LOCAL_SELL_BUDGET],
     allowedBuyTokens: [manifest.contracts.tokenA, manifest.contracts.tokenB],
     allowedCounterparties: [],
     updatedAt: now,

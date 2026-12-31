@@ -28,6 +28,7 @@ describe("mock app api controls", () => {
         validUntil: 0,
         allowedSellTokens: [managed.profile.supportedAssets[0].tokenAddress, daiToken],
         maxSellAmountsPerToken: ["0", "350000"],
+        totalSellBudgetsPerToken: ["5000", "700000"],
         allowedBuyTokens: managed.policy.allowedBuyTokens,
         allowedCounterparties: [...managed.policy.allowedCounterparties],
       },
@@ -57,6 +58,8 @@ describe("mock app api controls", () => {
     ]);
     expect(updatedManaged.policy.validUntil).toBe(0);
     expect(updatedManaged.policy.maxSellAmountsPerToken).toEqual(["0", "350000"]);
+    expect(updatedManaged.policy.totalSellBudgetsPerToken).toEqual(["5000", "700000"]);
+    expect(updatedManaged.approvals[0]?.requiredAmount).toBe("5000");
     expect(updatedManaged.policy.policyNonce).toBe(managed.policy.policyNonce + 1);
     expect(daiApproval?.requiredAmount).toBe("350000");
     expect(daiApproval?.approvedAmount).toBe("100");

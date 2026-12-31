@@ -27,6 +27,7 @@ export interface FullPolicyWrite {
   validUntil: number;
   allowedSellTokens: string[];
   maxSellAmountsPerToken: string[];
+  totalSellBudgetsPerToken: string[];
   allowedBuyTokens: string[];
   allowedCounterparties: string[];
   txHash?: string;
@@ -62,6 +63,7 @@ export function upsertOwnerPolicy(
       validUntil: write.validUntil,
       allowedSellTokensJson: JSON.stringify(write.allowedSellTokens.map((a) => a.toLowerCase())),
       maxSellAmountsPerTokenJson: JSON.stringify(write.maxSellAmountsPerToken),
+      totalSellBudgetsPerTokenJson: JSON.stringify(write.totalSellBudgetsPerToken),
       allowedBuyTokensJson: JSON.stringify(write.allowedBuyTokens.map((a) => a.toLowerCase())),
       allowedCounterpartiesJson: JSON.stringify(write.allowedCounterparties.map((a) => a.toLowerCase())),
       txHash: write.txHash ?? null,
@@ -83,6 +85,7 @@ export function upsertOwnerPolicy(
     validUntil: 0,
     allowedSellTokensJson: "[]",
     maxSellAmountsPerTokenJson: "[]",
+    totalSellBudgetsPerTokenJson: "[]",
     allowedBuyTokensJson: "[]",
     allowedCounterpartiesJson: "[]",
     txHash: null,

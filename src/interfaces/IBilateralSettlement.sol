@@ -35,6 +35,10 @@ interface IBilateralSettlement {
     /// @notice Per-owner nonce for replay protection.
     function nonces(address owner) external view returns (uint256);
 
+    /// @notice How much of `token` the owner's agent may still sell through this
+    /// contract under the current policy. Does not check that the policy is active.
+    function remainingSellBudget(address owner, address token) external view returns (uint256);
+
     /// @notice EIP-712 digest of a SettlementIntent, used by agents when signing.
     function intentDigest(SettlementIntent calldata intent) external view returns (bytes32);
 
@@ -65,8 +69,8 @@ interface IBilateralSettlement {
     /// @notice Update fee config for future settlements.
     function setFee(uint256 bps, address recipient) external;
 
-    /// @notice Burn the caller's next intent nonce. Lets an owner invalidate a
-    /// single in-flight intent without revoking or pausing the policy.
+    /// @notice Burn the caller's next intent nonce. Invalidates every intent
+    /// signed at that nonce, without revoking or pausing the policy.
     function cancelNonce() external;
 
     /// @notice Pause new settlements until `unpause` is called.

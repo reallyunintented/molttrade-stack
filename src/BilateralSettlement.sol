@@ -27,6 +27,10 @@ contract BilateralSettlement is IBilateralSettlement {
 
     mapping(address => uint256) public nonces;
 
+    // owner => policy version => token => gross amount sold through this contract.
+    // Keyed on the version, so only a new `setPolicy` refills the budget.
+    mapping(address => mapping(uint64 => mapping(address => uint256))) private _sold;
+
     address public owner;
     address public feeRecipient;
     uint256 public feeBps;
@@ -48,6 +52,7 @@ contract BilateralSettlement is IBilateralSettlement {
     error AmountNotMet();
     error PolicyCheckFailed(address owner);
     error InvalidFeeConfig();
+    error SellBudgetExceeded(address owner, address token, uint256 requested, uint256 remaining);
 
     modifier nonReentrant() {
         if (_entered) revert Reentrancy();
@@ -84,9 +89,14 @@ contract BilateralSettlement is IBilateralSettlement {
         emit FeeUpdated(bps, recipient);
     }
 
+    function remainingSellBudget(address owner_, address token) external view returns (uint256) {
+        (uint256 budget, uint64 version) = registry.sellBudget(owner_, token);
+        return budget - _sold[owner_][version][token];
+    }
+
     /// @notice Burn the caller's next intent nonce. The owner — not the agent —
-    /// invalidates one pending signed intent without touching policy state, so
-    /// other in-flight intents from the same agent remain valid.
+    /// invalidates every intent signed at that nonce, without touching policy
+    /// state. Only intents already signed for a later nonce remain usable.
     function cancelNonce() external {
         uint256 cancelled = nonces[msg.sender]++;
         emit NonceCancelled(msg.sender, cancelled);
@@ -242,6 +252,10 @@ contract BilateralSettlement is IBilateralSettlement {
         _checkPolicy(intentA, intentB.owner);
         _checkPolicy(intentB, intentA.owner);
 
+        // 10. Total sell budget — bounds what repeated trades can add up to
+        _useSellBudget(intentA);
+        _useSellBudget(intentB);
+
         _settleTransfers(
             intentA, intentB, currentFeeRecipient, feeAmountA, feeAmountB, netAmountA, netAmountB
         );
@@ -266,6 +280,18 @@ contract BilateralSettlement is IBilateralSettlement {
             )) {
             revert PolicyCheckFailed(intent.owner);
         }
+    }
+
+    /// @dev Counts the gross sell amount, because the fee leaves the owner's wallet too.
+    function _useSellBudget(SettlementIntent calldata intent) private {
+        (uint256 budget, uint64 version) = registry.sellBudget(intent.owner, intent.sellToken);
+        uint256 sold = _sold[intent.owner][version][intent.sellToken];
+        // Cannot underflow: a version's budget never changes and `sold` never exceeds it.
+        uint256 remaining = budget - sold;
+        if (intent.sellAmount > remaining) {
+            revert SellBudgetExceeded(intent.owner, intent.sellToken, intent.sellAmount, remaining);
+        }
+        _sold[intent.owner][version][intent.sellToken] = sold + intent.sellAmount;
     }
 
     function _settleTransfers(
