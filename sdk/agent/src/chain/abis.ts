@@ -20,6 +20,16 @@ export const BILATERAL_SETTLEMENT_ABI = [
     outputs: [{ type: "uint256" }],
     stateMutability: "view",
   },
+  {
+    name: "remainingSellBudget",
+    type: "function",
+    inputs: [
+      { name: "owner", type: "address" },
+      { name: "token", type: "address" },
+    ],
+    outputs: [{ type: "uint256" }],
+    stateMutability: "view",
+  },
 ] as const;
 
 export const POLICY_REGISTRY_ABI = [

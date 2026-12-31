@@ -34,6 +34,16 @@ export const BILATERAL_SETTLEMENT_ABI = [
     stateMutability: "view",
   },
   {
+    name: "remainingSellBudget",
+    type: "function",
+    inputs: [
+      { name: "owner", type: "address" },
+      { name: "token", type: "address" },
+    ],
+    outputs: [{ type: "uint256" }],
+    stateMutability: "view",
+  },
+  {
     name: "intentDigest",
     type: "function",
     inputs: [{ name: "intent", type: "tuple", components: SETTLEMENT_INTENT_COMPONENTS }],

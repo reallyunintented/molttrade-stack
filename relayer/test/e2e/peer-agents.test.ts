@@ -113,6 +113,32 @@ describe.skipIf(process.env.RUN_E2E !== "1")("peer agent bilateral trading", () 
     await anvil?.stop();
   });
 
+  it("agents refuse to sign for more than the budget left on the real contract", async () => {
+    const budget = 1_000_000n * 10n ** 18n; // LOCAL_SELL_BUDGET in deploy.ts
+    const agent = createPeerAgent({
+      name: "agent-without-own-limits",
+      owner: fixture.accounts.mmOwner.address,
+      signer: fixture.accounts.mmSigner,
+      chainId: fixture.chain.id,
+      settlementContract: fixture.settlementContract,
+      policyRegistry: fixture.policyRegistry,
+      publicClient: fixture.publicClient as { readContract(args: unknown): Promise<unknown> },
+    });
+    const ask = async (minBuyAmount: bigint) =>
+      agent.buildMakerQuote(
+        await agentA.createRFQRequest({
+          sellToken: fixture.tokenA,
+          buyToken: fixture.tokenB,
+          sellAmount: 1n,
+          targetPeer: fixture.accounts.mmOwner.address,
+          minBuyAmount,
+        }),
+      );
+
+    expect(await ask(budget + 1n)).toBeNull();
+    expect((await ask(budget))?.mmSignedIntent.intent.sellAmount).toBe(budget.toString());
+  });
+
   it(
     "lets two independent agents both quote and initiate direct trades",
     async () => {

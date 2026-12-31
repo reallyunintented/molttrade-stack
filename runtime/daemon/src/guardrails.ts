@@ -12,6 +12,7 @@ import type { AcceptAction, DispatchAction } from "./decision/types.js";
 export interface GuardrailViolation {
   code:
     | "sell_cap_exceeded"
+    | "sell_budget_exceeded"
     | "sell_token_not_allowed"
     | "buy_token_not_allowed"
     | "counterparty_not_allowed"

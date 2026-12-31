@@ -41,6 +41,21 @@ export async function readSettlementNonce(
   })) as bigint;
 }
 
+/** What the owner's agent may still sell of `token` under the current policy. */
+export async function readRemainingSellBudget(
+  publicClient: { readContract: (args: unknown) => Promise<unknown> },
+  settlementContract: Address,
+  owner: Address,
+  token: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: settlementContract,
+    abi: BILATERAL_SETTLEMENT_ABI,
+    functionName: "remainingSellBudget",
+    args: [owner, token],
+  })) as bigint;
+}
+
 export async function readSettlementFeeConfig(
   publicClient: { readContract: (args: unknown) => Promise<unknown> },
   settlementContract: Address,

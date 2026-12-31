@@ -1,5 +1,6 @@
 import type { Address } from "viem";
 
+import { SellBudgetExceededError } from "../errors.js";
 import { BILATERAL_SETTLEMENT_ABI, POLICY_REGISTRY_ABI } from "./abis.js";
 
 const ERC20_DECIMALS_ABI = [
@@ -62,6 +63,40 @@ export async function readSettlementNonce(
     functionName: "nonces",
     args: [owner],
   })) as bigint;
+}
+
+/** What the owner's agent may still sell of `token` under the current policy. */
+export async function readRemainingSellBudget(
+  publicClient: MinimalPublicClient,
+  settlementContract: Address,
+  owner: Address,
+  token: Address,
+): Promise<bigint> {
+  return (await publicClient.readContract({
+    address: settlementContract,
+    abi: BILATERAL_SETTLEMENT_ABI,
+    functionName: "remainingSellBudget",
+    args: [owner, token],
+  })) as bigint;
+}
+
+/** Throws when a trade would not fit in the budget, so nothing is signed for it. */
+export async function assertSellBudget(
+  publicClient: MinimalPublicClient,
+  settlementContract: Address,
+  owner: Address,
+  sellToken: Address,
+  sellAmount: bigint,
+): Promise<void> {
+  const remaining = await readRemainingSellBudget(
+    publicClient,
+    settlementContract,
+    owner,
+    sellToken,
+  );
+  if (sellAmount > remaining) {
+    throw new SellBudgetExceededError(sellToken, sellAmount, remaining);
+  }
 }
 
 export async function readPolicyNonce(

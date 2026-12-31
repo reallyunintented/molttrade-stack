@@ -15,6 +15,7 @@ import {
   buildAcceptedQuoteFromFirmQuote,
   createRFQRequest,
   readPolicyNonce,
+  readRemainingSellBudget,
   readSettlementFeeConfig,
   readTokenDecimals,
   signSettlementIntentEnvelope,
@@ -496,6 +497,29 @@ async function auditStaleMarketReference(
     maxAgeSeconds: ctx.config.MARKET_REFERENCE_MAX_AGE_SECONDS,
     },
   );
+}
+
+/** The onchain total budget. Signing beyond it only wastes the trade: `settle` would revert. */
+async function checkSellBudgetGuardrail(
+  ctx: DaemonContext,
+  sellToken: string,
+  sellAmount: string,
+): Promise<GuardrailViolation[]> {
+  const remaining = await readRemainingSellBudget(
+    ctx.publicClient,
+    ctx.config.SETTLEMENT_CONTRACT as `0x${string}`,
+    ctx.config.TAKER_OWNER_ADDRESS as `0x${string}`,
+    sellToken as `0x${string}`,
+  );
+  if (BigInt(sellAmount) <= remaining) {
+    return [];
+  }
+  return [
+    {
+      code: "sell_budget_exceeded",
+      message: `sell amount ${sellAmount} for token ${sellToken} exceeds remaining onchain budget ${remaining.toString()}`,
+    },
+  ];
 }
 
 async function evaluateExternalReferenceGuardrails(
@@ -1064,7 +1088,10 @@ export async function runRfqIteration(ctx: DaemonContext): Promise<void> {
         continue;
       }
 
-      const guardrailViolations = checkDispatchGuardrails(ctx.config, selfContext, action);
+      const guardrailViolations = [
+        ...checkDispatchGuardrails(ctx.config, selfContext, action),
+        ...(await checkSellBudgetGuardrail(ctx, action.request.sellToken, action.request.sellAmount)),
+      ];
       if (guardrailViolations.length > 0) {
         await logGuardrailViolations(ctx, "dispatch_guardrail_blocked", action, guardrailViolations);
         continue;
@@ -1196,13 +1223,20 @@ export async function runRfqIteration(ctx: DaemonContext): Promise<void> {
     }
 
     if (currentAcceptAction && currentAcceptAction.quote.rfqStatus.state === "quoted") {
-      const guardrailViolations = checkAcceptGuardrails(
-        ctx.config,
-        selfContext,
-        currentAcceptAction,
-        ctx.now(),
-        hasKnownLiveExecution,
-      );
+      const guardrailViolations = [
+        ...checkAcceptGuardrails(
+          ctx.config,
+          selfContext,
+          currentAcceptAction,
+          ctx.now(),
+          hasKnownLiveExecution,
+        ),
+        ...(await checkSellBudgetGuardrail(
+          ctx,
+          currentAcceptAction.request.sellToken,
+          currentAcceptAction.request.sellAmount,
+        )),
+      ];
       if (guardrailViolations.length > 0) {
         await logGuardrailViolations(
           ctx,
@@ -1449,13 +1483,16 @@ export async function runMarketplaceIteration(ctx: DaemonContext): Promise<void>
           continue;
         }
 
-        const violations = checkMarketplaceOfferGuardrails(
-          ctx.config,
-          selfContext,
-          decision.offer,
-          counterpartyAddress,
-          ctx.now(),
-        );
+        const violations = [
+          ...checkMarketplaceOfferGuardrails(
+            ctx.config,
+            selfContext,
+            decision.offer,
+            counterpartyAddress,
+            ctx.now(),
+          ),
+          ...(await checkSellBudgetGuardrail(ctx, decision.offer.sellToken, decision.offer.sellAmount)),
+        ];
         if (violations.length > 0) {
           await logGuardrailViolations(
             ctx,
@@ -1579,14 +1616,17 @@ export async function runMarketplaceIteration(ctx: DaemonContext): Promise<void>
           continue;
         }
 
-        const violations = checkMarketplaceAcceptGuardrails(
-          ctx.config,
-          selfContext,
-          selfOffer,
-          counterpartyAddress,
-          ctx.now(),
-          hasLiveGateActive,
-        );
+        const violations = [
+          ...checkMarketplaceAcceptGuardrails(
+            ctx.config,
+            selfContext,
+            selfOffer,
+            counterpartyAddress,
+            ctx.now(),
+            hasLiveGateActive,
+          ),
+          ...(await checkSellBudgetGuardrail(ctx, selfOffer.sellToken, selfOffer.sellAmount)),
+        ];
         if (violations.length > 0) {
           await logGuardrailViolations(
             ctx,
@@ -1648,14 +1688,17 @@ export async function runMarketplaceIteration(ctx: DaemonContext): Promise<void>
 
         const selfOffer = normalizeMarketplaceOfferForOwner(acceptedOffer, ownerAddress);
 
-        const violations = checkMarketplaceAcceptGuardrails(
-          ctx.config,
-          selfContext,
-          selfOffer,
-          counterpartyAddress,
-          ctx.now(),
-          hasLiveGateActive,
-        );
+        const violations = [
+          ...checkMarketplaceAcceptGuardrails(
+            ctx.config,
+            selfContext,
+            selfOffer,
+            counterpartyAddress,
+            ctx.now(),
+            hasLiveGateActive,
+          ),
+          ...(await checkSellBudgetGuardrail(ctx, selfOffer.sellToken, selfOffer.sellAmount)),
+        ];
         if (violations.length > 0) {
           await logGuardrailViolations(
             ctx,
@@ -1756,6 +1799,22 @@ export async function runMarketplaceIteration(ctx: DaemonContext): Promise<void>
 
           if (decision.action !== "take") continue;
 
+          // Checked against the amount actually taken, which may be less than the full listing.
+          const budgetViolations = await checkSellBudgetGuardrail(
+            ctx,
+            takerSellToken,
+            (BigInt(decision.takeAmount) * BigInt(entry.unitPrice)).toString(),
+          );
+          if (budgetViolations.length > 0) {
+            await logGuardrailViolations(
+              ctx,
+              "book_take_guardrail_blocked",
+              { listingId: entry.listingId },
+              budgetViolations,
+            );
+            continue;
+          }
+
           const signedIntent = await buildTakerSignedIntentForBookTake(
             ctx,
             entry,
@@ -1852,6 +1911,22 @@ export async function runMarketplaceIteration(ctx: DaemonContext): Promise<void>
           allowedActions: ["sign_handoff", "skip"],
         });
         if (decision.action !== "sign_handoff") {
+          continue;
+        }
+
+        const selfOffer = normalizeMarketplaceOfferForOwner(activeOffer, ownerAddress);
+        const budgetViolations = await checkSellBudgetGuardrail(
+          ctx,
+          selfOffer.sellToken,
+          selfOffer.sellAmount,
+        );
+        if (budgetViolations.length > 0) {
+          await logGuardrailViolations(
+            ctx,
+            "marketplace_accept_guardrail_blocked",
+            { threadId },
+            budgetViolations,
+          );
           continue;
         }
 

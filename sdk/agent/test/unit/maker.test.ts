@@ -17,6 +17,8 @@ const SETTLEMENT_CONTRACT = "0x1000000000000000000000000000000000000001" as `0x$
 const POLICY_REGISTRY = "0x2000000000000000000000000000000000000002" as `0x${string}`;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const;
 
+const PLENTY = 10n ** 30n;
+
 const makerAccount = privateKeyToAccount(
   "0x1000000000000000000000000000000000000000000000000000000000000001",
 );
@@ -32,6 +34,7 @@ const mockClient: MinimalPublicClient = {
     if (a.functionName === "feeRecipient") {
       return ZERO_ADDRESS;
     }
+    if (a.functionName === "remainingSellBudget") return PLENTY;
     return 0n;
   },
 };
@@ -157,6 +160,60 @@ describe("handleMakerRFQRequest", () => {
     }
   });
 
+  it("declines a quote over the remaining sell budget and stays free for the next one", async () => {
+    let remaining = 199n; // the quote sells 200
+    const reads: unknown[] = [];
+    const client: MinimalPublicClient = {
+      readContract: async (args: unknown) => {
+        const a = args as { functionName: string; args: unknown[] };
+        if (a.functionName === "feeRecipient") return ZERO_ADDRESS;
+        if (a.functionName === "remainingSellBudget") {
+          reads.push(a.args);
+          return remaining;
+        }
+        return 0n;
+      },
+    };
+    let signatures = 0;
+    const signer = createViemAccountSigner(makerAccount);
+    const config = makeConfig({
+      publicClient: client,
+      nonceManager: new QuoteReservationManager(client, SETTLEMENT_CONTRACT, makerAccount.address),
+      signer: {
+        ...signer,
+        signTypedData: (args) => {
+          signatures++;
+          return signer.signTypedData(args);
+        },
+      },
+    });
+    const send = async () =>
+      handleMakerRFQRequest(
+        new Request("http://localhost/mm/rfq", {
+          method: "POST",
+          body: JSON.stringify(await validRequest()),
+        }),
+        config,
+      );
+
+    const declined = await send();
+    expect(declined.status).toBe(503);
+    expect(await declined.json()).toMatchObject({
+      code: "no_maker_available",
+      message: "Not enough sell budget left for this quote",
+      retryable: false,
+    });
+    expect(signatures).toBe(0);
+    // The maker sells what the taker buys.
+    expect(reads[0]).toEqual([
+      makerAccount.address,
+      "0x6000000000000000000000000000000000000006",
+    ]);
+
+    remaining = 200n;
+    expect((await send()).status).toBe(200);
+  });
+
   it("returns 503 when quote build throws", async () => {
     const request = await validRequest();
     const throwingStrategy: BoundedQuoteStrategy = () => {
@@ -195,6 +252,7 @@ describe("handleMakerRFQRequest", () => {
         const a = args as { functionName: string };
         if (a.functionName === "nonces") chainReads++;
         if (a.functionName === "feeRecipient") return ZERO_ADDRESS;
+        if (a.functionName === "remainingSellBudget") return PLENTY;
         return 0n; // nonce never advances — settlement has not happened
       },
     };
@@ -217,6 +275,7 @@ describe("handleMakerRFQRequest", () => {
         const a = args as { functionName: string };
         if (a.functionName === "nonces") { reads++; return chainNonce; }
         if (a.functionName === "feeRecipient") return ZERO_ADDRESS;
+        if (a.functionName === "remainingSellBudget") return PLENTY;
         return 0n;
       },
     };
@@ -262,6 +321,7 @@ describe("buildMakerQuote", () => {
         if (a.functionName === "policyNonce") { policyNonceCalls++; return 2n; }
         if (a.functionName === "nonces") { settlementNonceCalls++; return 7n; }
         if (a.functionName === "feeRecipient") return ZERO_ADDRESS;
+        if (a.functionName === "remainingSellBudget") return PLENTY;
         return 0n;
       },
     };

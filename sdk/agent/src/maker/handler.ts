@@ -7,8 +7,9 @@ import {
 import type { Address } from "viem";
 
 import type { MinimalPublicClient } from "../chain/reads.js";
-import { readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
+import { assertSellBudget, readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
 import { signSettlementIntentEnvelope } from "../eip712.js";
+import { SellBudgetExceededError } from "../errors.js";
 import type { TypedDataSigner } from "../signers.js";
 import { MakerBusyError, type QuoteReservationManager, type Reservation } from "./nonce.js";
 import type { BoundedQuoteDecision, BoundedQuoteStrategy } from "./strategy.js";
@@ -27,6 +28,7 @@ export interface MakerHandlerConfig {
 /**
  * Build a signed maker quote given a pre-allocated nonce and deadline.
  * Reads policyNonce from chain. Does not touch the nonce manager.
+ * Throws SellBudgetExceededError when the quote does not fit in the owner's sell budget.
  */
 export async function buildMakerQuote(
   request: RFQRequest,
@@ -35,6 +37,13 @@ export async function buildMakerQuote(
   deadline: number,
   config: Omit<MakerHandlerConfig, "nonceManager" | "quoteStrategy">,
 ): Promise<MMFirmQuote> {
+  await assertSellBudget(
+    config.publicClient,
+    config.settlementContract,
+    config.owner,
+    request.buyToken as Address,
+    decision.sellAmount,
+  );
   const [policyNonce, feeConfig] = await Promise.all([
     readPolicyNonce(
       config.publicClient,
@@ -156,8 +165,15 @@ export async function handleMakerRFQRequest(
   try {
     quote = await buildMakerQuote(parsed.data, decision, reservation.nonce, deadline, config);
     config.nonceManager.commit(reservation);
-  } catch {
+  } catch (err) {
     config.nonceManager.cancel(reservation);
+    if (err instanceof SellBudgetExceededError) {
+      return jsonResponse(503, {
+        code: "no_maker_available",
+        message: "Not enough sell budget left for this quote",
+        retryable: false,
+      });
+    }
     return jsonResponse(503, {
       code: "no_maker_available",
       message: "Quote build failed",
