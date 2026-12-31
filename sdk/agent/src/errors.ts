@@ -62,6 +62,16 @@ export class AgentSdkPollingTimeoutError extends AgentSdkError {
   }
 }
 
+export class SellBudgetExceededError extends AgentSdkError {
+  constructor(
+    readonly sellToken: string,
+    readonly sellAmount: bigint,
+    readonly remaining: bigint,
+  ) {
+    super(`Sell amount ${sellAmount} of ${sellToken} exceeds the remaining sell budget ${remaining}`);
+  }
+}
+
 export function isServiceFailureBody(value: unknown): value is ServiceFailureBody {
   if (typeof value !== "object" || value === null) {
     return false;

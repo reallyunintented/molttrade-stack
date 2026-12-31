@@ -11,6 +11,8 @@ import {
   IntentNonceAllocator,
   RfqClient,
   createViemAccountSigner,
+  SellBudgetExceededError,
+  assertSellBudget,
   readPolicyNonce,
   readSettlementFeeConfig,
   startHeartbeat,
@@ -211,6 +213,27 @@ async function runQueueWorker(config: QueueWorkerEnv): Promise<void> {
     }
   }
 
+  // Skips the one trade that does not fit, so the others still go through.
+  async function fitsSellBudget(
+    request: { sellToken: string; sellAmount: string },
+    label: string,
+  ): Promise<boolean> {
+    try {
+      await assertSellBudget(
+        publicClient,
+        config.SETTLEMENT_CONTRACT as `0x${string}`,
+        tradeAccount.address,
+        request.sellToken as `0x${string}`,
+        BigInt(request.sellAmount),
+      );
+      return true;
+    } catch (err) {
+      if (!(err instanceof SellBudgetExceededError)) throw err;
+      console.log(`Skipped ${label}: ${err.message}`);
+      return false;
+    }
+  }
+
   const outboxNetwork: OutboxNetworkClient = {
     post: (p, body) => networkRequest("POST", p, body, z.unknown()).then(() => undefined),
     put: (p, body) => networkRequest("PUT", p, body, z.unknown()).then(() => undefined),
@@ -331,6 +354,7 @@ async function runQueueWorker(config: QueueWorkerEnv): Promise<void> {
       // Phase 2: submit new RFQs (dispatch happens in Phase 1 on next loop)
       for (const action of actions.dispatchRequests) {
         if (persistentState.pendingRFQs[action.tradeRequestId]) continue;
+        if (!(await fitsSellBudget(action.request, `trade request ${action.tradeRequestId}`))) continue;
 
         const rfqRequest = await createRFQRequest(
           {
@@ -361,7 +385,11 @@ async function runQueueWorker(config: QueueWorkerEnv): Promise<void> {
 
       if (!hasKnownLiveExecution) {
         const action = actions.acceptRequests[0];
-        if (action && action.quote.rfqStatus.state === "quoted") {
+        if (
+          action &&
+          action.quote.rfqStatus.state === "quoted" &&
+          (await fitsSellBudget(action.request, `quote ${action.quoteId}`))
+        ) {
           const firmQuote = action.quote.rfqStatus.firmQuote;
           const [policyNonce, settlementNonce, feeConfig] = await Promise.all([
             readPolicyNonce(
@@ -477,6 +505,15 @@ async function runLegacyLoop(config: LegacyEnv): Promise<void> {
         `Initiating trade: ${config.SELL_AMOUNT} ${config.SELL_TOKEN} -> >=${config.MIN_BUY_AMOUNT} ${config.BUY_TOKEN}`,
       );
 
+      const checkBudget = () =>
+        assertSellBudget(
+          publicClient,
+          config.SETTLEMENT_CONTRACT as `0x${string}`,
+          account.address,
+          config.SELL_TOKEN as `0x${string}`,
+          BigInt(config.SELL_AMOUNT),
+        );
+      await checkBudget();
       const request = await createRFQRequest(
         {
           chainId: config.CHAIN_ID,
@@ -496,6 +533,8 @@ async function runLegacyLoop(config: LegacyEnv): Promise<void> {
         intervalMs: config.POLL_INTERVAL_MS,
       });
 
+      // Again, because the budget can shrink while waiting for the quote.
+      await checkBudget();
       const [policyNonce, settlementNonce, feeConfig] = await Promise.all([
         readPolicyNonce(
           publicClient,

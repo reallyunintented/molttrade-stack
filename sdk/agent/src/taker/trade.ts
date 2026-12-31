@@ -2,7 +2,7 @@ import type { AcceptedQuote, FirmQuote, RFQRequest, RFQStatus } from "@molttrade
 import type { Address } from "viem";
 
 import type { MinimalPublicClient } from "../chain/reads.js";
-import { readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
+import { assertSellBudget, readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
 import type { IntentNonceAllocator } from "../nonce.js";
 import { buildAcceptedQuoteFromFirmQuote, createRFQRequest } from "../rfq/builders.js";
 import type { RfqClient } from "../rfq/client.js";
@@ -38,6 +38,9 @@ export interface TakerTradeResult {
 
 /**
  * Run a complete taker trade flow:
+ * Throws SellBudgetExceededError, before signing, when the trade does not fit in the
+ * owner's sell budget.
+ *
  *   1. Creates and signs the RFQ request
  *   2. Submits to the relayer (POST /peers/{targetPeer}/rfq)
  *   3. Reads settlement nonce and policy nonce from chain
@@ -51,6 +54,16 @@ export async function runTrade(
   input: TakerTradeInput,
   config: TakerTradeConfig,
 ): Promise<TakerTradeResult> {
+  const checkBudget = () =>
+    assertSellBudget(
+      config.publicClient,
+      config.settlementContract,
+      config.agentOwner,
+      input.sellToken,
+      input.sellAmount,
+    );
+
+  await checkBudget();
   const request = await createRFQRequest(
     {
       chainId: config.chainId,
@@ -68,6 +81,8 @@ export async function runTrade(
   const rfqStatus = await config.rfqClient.submitRFQ(request, input.targetPeer);
   const firmQuote = await config.rfqClient.waitForQuote(rfqStatus.quoteId);
 
+  // Again, because the budget can shrink while waiting for the quote.
+  await checkBudget();
   const [policyNonce, settlementNonce, feeConfig] = await Promise.all([
     readPolicyNonce(config.publicClient, config.policyRegistry, config.agentOwner),
     config.nonceAllocator.allocate(),

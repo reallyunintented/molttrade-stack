@@ -2,7 +2,7 @@ import type { AcceptedQuote, FirmQuote, RFQRequest, RFQStatus } from "@molttrade
 import type { Address } from "viem";
 
 import type { MinimalPublicClient } from "../chain/reads.js";
-import { readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
+import { assertSellBudget, readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
 import type { IntentNonceAllocator } from "../nonce.js";
 import { buildAcceptedQuoteFromFirmQuote, createRFQRequest } from "../rfq/builders.js";
 import type { RfqClient } from "../rfq/client.js";
@@ -99,6 +99,13 @@ export function createOpenClawTaker(config: OpenClawTakerConfig): OpenClawTaker 
     },
 
     async requestQuote(input) {
+      await assertSellBudget(
+        config.publicClient,
+        config.settlementContract,
+        config.agentOwner,
+        input.sellToken as `0x${string}`,
+        BigInt(input.sellAmount),
+      );
       const request = await createRFQRequest(
         {
           chainId: config.chainId,
@@ -123,6 +130,13 @@ export function createOpenClawTaker(config: OpenClawTakerConfig): OpenClawTaker 
     async acceptQuote(input) {
       const { firmQuote, request } = input.quoteResult;
 
+      await assertSellBudget(
+        config.publicClient,
+        config.settlementContract,
+        config.agentOwner,
+        request.sellToken as `0x${string}`,
+        BigInt(request.sellAmount),
+      );
       const [policyNonce, settlementNonce, feeConfig] = await Promise.all([
         readPolicyNonce(config.publicClient, config.policyRegistry, config.agentOwner),
         config.nonceAllocator.allocate(),

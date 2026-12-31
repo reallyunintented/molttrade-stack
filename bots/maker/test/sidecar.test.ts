@@ -40,6 +40,7 @@ function makeMakerConfig(): MakerHandlerConfig {
             ? (args as { functionName?: unknown }).functionName
             : undefined;
         if (functionName === "feeRecipient") return ZERO_ADDRESS;
+        if (functionName === "remainingSellBudget") return 10n ** 30n;
         return 0n;
       }),
     },

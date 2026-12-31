@@ -20,7 +20,7 @@ import {
   type SignedIntentEnvelope,
 } from "../../../api/src/schemas.js";
 import { INTENT_TYPES, RFQ_REQUEST_TYPES, intentDomain, rfqRequestDomain, toIntentMessage, toRFQRequestMessage } from "../chain/eip712.js";
-import { readPolicyNonce, readSettlementFeeConfig } from "../chain/reads.js";
+import { readPolicyNonce, readRemainingSellBudget, readSettlementFeeConfig } from "../chain/reads.js";
 import { grossUpForFee, netAmountAfterFee, type SettlementFeeConfig } from "../fees.js";
 import { IntentNonceAllocator } from "./nonce.js";
 
@@ -206,6 +206,10 @@ export class PeerAgent {
       return null;
     }
 
+    if (decision.sellAmount > (await this.remainingSellBudget(request.buyToken as Address))) {
+      return null;
+    }
+
     const [policyNonce, settlementNonce] = await Promise.all([
       readPolicyNonce(this.args.publicClient, this.args.policyRegistry, this.args.owner),
       this.nonceAllocator.allocate(),
@@ -233,6 +237,13 @@ export class PeerAgent {
   }
 
   async buildAcceptedQuote(request: RFQRequest, firmQuote: FirmQuote): Promise<AcceptedQuote> {
+    const remaining = await this.remainingSellBudget(request.sellToken as Address);
+    if (BigInt(request.sellAmount) > remaining) {
+      throw new Error(
+        `Sell amount ${request.sellAmount} exceeds the remaining sell budget ${remaining}`,
+      );
+    }
+
     const [policyNonce, settlementNonce, currentFeeConfig] = await Promise.all([
       readPolicyNonce(this.args.publicClient, this.args.policyRegistry, this.args.owner),
       this.nonceAllocator.allocate(),
@@ -373,6 +384,15 @@ export class PeerAgent {
       acceptedQuote,
       acceptedStatus,
     };
+  }
+
+  private remainingSellBudget(token: Address): Promise<bigint> {
+    return readRemainingSellBudget(
+      this.args.publicClient,
+      this.args.settlementContract,
+      this.args.owner,
+      token,
+    );
   }
 
   private async signIntent(intent: SettlementIntentRef): Promise<SignedIntentEnvelope> {

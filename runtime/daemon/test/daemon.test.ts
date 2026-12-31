@@ -12,13 +12,18 @@ import { parseDaemonConfig } from "../src/config.js";
 import type { DecisionEngine } from "../src/decision/types.js";
 import type { DaemonState } from "../src/state.js";
 
-function createMockPublicClient(policyNonceValue = 3n, settlementNonceValue = 7n) {
+function createMockPublicClient(
+  policyNonceValue = 3n,
+  settlementNonceValue = 7n,
+  remainingSellBudget = 10n ** 30n,
+) {
   return {
     readContract: async (args: unknown) => {
       const call = args as { functionName: string };
       if (call.functionName === "policyNonce") return policyNonceValue;
       if (call.functionName === "nonces") return settlementNonceValue;
       if (call.functionName === "feeBps") return 0n;
+      if (call.functionName === "remainingSellBudget") return remainingSellBudget;
       if (call.functionName === "feeRecipient") {
         return "0x0000000000000000000000000000000000000000";
       }
@@ -362,6 +367,24 @@ describe("runDaemonIteration", () => {
     ).toBe(true);
 
     iteration = 2;
+    // The budget shrank since the quote was requested: nothing is signed, no nonce is used.
+    let noncesUsed = 0;
+    const nonceAllocator = ctx.nonceAllocator;
+    await runDaemonIteration({
+      ...ctx,
+      publicClient: createMockPublicClient(3n, 7n, 0n),
+      nonceAllocator: {
+        allocate: async () => {
+          noncesUsed++;
+          return nonceAllocator.allocate();
+        },
+        reset: () => nonceAllocator.reset(),
+      } as unknown as IntentNonceAllocator,
+    });
+    expect(auditEvents).toContain("quote_guardrail_blocked");
+    expect(auditEvents).not.toContain("quote_accepted");
+    expect(noncesUsed).toBe(0);
+
     await runDaemonIteration(ctx);
     expect(
       networkCalls.some((call) => call.path.endsWith(`/trade-quotes/${submittedQuoteId}/status`)),
@@ -460,6 +483,97 @@ describe("runDaemonIteration", () => {
 
     expect(state.pendingRFQs).toEqual({});
     expect(auditEvents).toContain("dispatch_decision_failed_closed");
+  });
+
+  it("asks for no quote when the trade exceeds the remaining sell budget", async () => {
+    const config = createConfig();
+    const state: DaemonState = {
+      version: 2,
+      pendingDispatches: {},
+      pendingQuoteStatuses: {},
+      pendingRFQs: {},
+      marketplaceThreads: {},
+    };
+    const auditEvents: string[] = [];
+
+    const session: SessionLike = {
+      async networkRequest(method, path, _body, schema) {
+        if (method === "GET" && path.startsWith("/runtime/trade-actions/pending")) {
+          return schema.parse({
+            dispatchRequests: [
+              {
+                tradeRequestId: "00000000-0000-0000-0000-000000000010",
+                relayerPeerOwner: "0x3333333333333333333333333333333333333333",
+                request: {
+                  requestId: "00000000-0000-0000-0000-000000000011",
+                  sellToken: "0x1111111111111111111111111111111111111111",
+                  buyToken: "0x2222222222222222222222222222222222222222",
+                  sellAmount: "100",
+                  minBuyAmount: "90",
+                  expiresAt: 1_900_000_000,
+                },
+              },
+            ],
+            acceptRequests: [],
+            refreshQuotes: [],
+          });
+        }
+        if (method === "GET" && path === "/runtime/context/self") {
+          return schema.parse(selfContext);
+        }
+        if (method === "GET" && path === "/runtime/opportunities") {
+          return schema.parse({ items: [], generatedAt: 1_800_000_000 });
+        }
+        return schema.parse({});
+      },
+    };
+
+    const decisionEngine: DecisionEngine = {
+      decideDispatch: async () => {
+        throw new Error("should not reach the decision engine");
+      },
+      decideQuote: async () => ({ action: "defer" }),
+      makeMarketplaceDecision: async () => ({ action: "skip", reason: "rfq-only" }),
+      decideBookTake: async () => ({ action: "skip" }),
+    };
+
+    await runDaemonIteration({
+      config,
+      session,
+      rfqClient: {
+        submitRFQ: async () => {
+          throw new Error("should not submit");
+        },
+        getStatus: async () => {
+          throw new Error("should not poll");
+        },
+        acceptQuote: async () => {
+          throw new Error("should not accept");
+        },
+      },
+      publicClient: createMockPublicClient(3n, 7n, 99n), // the trade sells 100
+      tokenDecimalsCache: new Map(),
+      tradeSigner: createViemAccountSigner(privateKeyToAccount(signerKey)),
+      nonceAllocator: new IntentNonceAllocator(
+        createMockPublicClient(),
+        config.SETTLEMENT_CONTRACT as `0x${string}`,
+        config.TAKER_OWNER_ADDRESS as `0x${string}`,
+      ),
+      state,
+      persistState: async () => {},
+      decisionEngine,
+      audit: {
+        async log(event) {
+          auditEvents.push(event);
+        },
+      },
+      sleep: async () => {},
+      now: () => 1_800_000_100,
+    });
+
+    expect(state.pendingRFQs).toEqual({});
+    expect(auditEvents).toContain("dispatch_guardrail_blocked");
+    expect(auditEvents).not.toContain("dispatch_decision_failed_closed");
   });
 
   it("does not touch marketplace when MARKETPLACE_ENABLED is false", async () => {
@@ -1441,6 +1555,304 @@ describe("runDaemonIteration", () => {
     expect(state.marketplaceThreads["thread-take-1"]?.signedSide).toBe("B");
 
     expect(auditEvents).toContain("book_take_submitted");
+  });
+
+  it("does not take a listing that costs more than the remaining sell budget", async () => {
+    const listingOwner = "0x5555555555555555555555555555555555555555";
+    const listingId = "listing-book-42";
+    const config = parseDaemonConfig({
+      ...createConfig(),
+      RFQ_ENABLED: "false",
+      MARKETPLACE_ENABLED: "true",
+      ALLOWED_BUY_TOKENS: "0x2222222222222222222222222222222222222222",
+      ALLOWED_SELL_TOKENS: "0x1111111111111111111111111111111111111111",
+    } as unknown as NodeJS.ProcessEnv);
+
+    const bookEntry = {
+      listingId,
+      ownerAddress: listingOwner,
+      sellToken: "0x2222222222222222222222222222222222222222",
+      buyToken: "0x1111111111111111111111111111111111111111",
+      direction: "sell" as const,
+      unitPrice: "2",
+      remainingQuantity: "1000",
+      sizeMin: "100",
+      maxDeadlineSeconds: 3600,
+      expiresAt: 1_900_000_000,
+      createdAt: 1_800_000_000,
+    };
+
+    const takeResponse = {
+      thread: {
+        id: "thread-take-1",
+        listingId,
+        initiatorAddress: ownerAddress,
+        counterpartyAddress: listingOwner,
+        status: "accepted" as const,
+        isTake: true,
+        expiresAt: 1_800_003_700,
+        createdAt: 1_800_000_100,
+        updatedAt: 1_800_000_100,
+      },
+      offer: {
+        id: "offer-take-1",
+        threadId: "thread-take-1",
+        fromAddress: listingOwner,
+        sellToken: "0x2222222222222222222222222222222222222222",
+        buyToken: "0x1111111111111111111111111111111111111111",
+        sellAmount: "500",
+        minBuyAmount: "1000",
+        deadline: 1_800_003_700,
+        expiresAt: 1_800_003_700,
+        status: "accepted" as const,
+        createdAt: 1_800_000_100,
+      },
+      handoff: {
+        id: "handoff-take-1",
+        threadId: "thread-take-1",
+        offerId: "offer-take-1",
+        status: "awaiting_counterparty" as const,
+        settlementTxHash: null,
+        failureReason: null,
+        createdAt: 1_800_000_100,
+        updatedAt: 1_800_000_100,
+      },
+    };
+
+    const takenListingCalls: Array<{ listingId: string; takerAddress: string; takeAmount: string }> = [];
+    const auditEvents: string[] = [];
+    const state: DaemonState = {
+      version: 2,
+      pendingDispatches: {},
+      pendingQuoteStatuses: {},
+      pendingRFQs: {},
+      marketplaceThreads: {},
+    };
+
+    await runDaemonIteration({
+      config,
+      session: {
+        async networkRequest(method, path, _body, schema) {
+          if (method === "GET" && path === "/runtime/context/self") return schema.parse(selfContext);
+          if (method === "GET" && path === "/runtime/opportunities") {
+            return schema.parse({ items: [], generatedAt: 1_800_000_000 });
+          }
+          return schema.parse({});
+        },
+      },
+      rfqClient: {
+        submitRFQ: async () => { throw new Error("rfq disabled"); },
+        getStatus: async () => { throw new Error("rfq disabled"); },
+        acceptQuote: async () => { throw new Error("rfq disabled"); },
+      },
+      marketplaceClient: {
+        heartbeat: async () => ({ address: ownerAddress, status: "online" }),
+        getThreads: async () => [],
+        getThread: async () => { throw new Error("should not fetch thread"); },
+        issueOffer: async () => { throw new Error("should not issue"); },
+        createHandoff: async () => { throw new Error("should not create"); },
+        getHandoff: async () => { throw new Error("should not get"); },
+        signHandoff: async () => { throw new Error("should not sign"); },
+        getReputation: async () => { throw new Error("should not get rep"); },
+        acceptOffer: async () => { throw new Error("should not accept"); },
+        getBook: async ({ sellToken, buyToken }) => {
+          if (
+            sellToken === "0x2222222222222222222222222222222222222222" &&
+            buyToken === "0x1111111111111111111111111111111111111111"
+          ) {
+            return { asks: [bookEntry], bids: [] };
+          }
+          return { asks: [], bids: [] };
+        },
+        takeListing: async (id, req) => {
+          takenListingCalls.push({
+            listingId: id,
+            takerAddress: req.takerAddress,
+            takeAmount: req.takeAmount,
+          });
+          return takeResponse;
+        },
+      },
+      publicClient: createMockPublicClient(3n, 7n, 999n), // the take costs 1000
+      tokenDecimalsCache: new Map(),
+      tradeSigner: createViemAccountSigner(privateKeyToAccount(signerKey)),
+      nonceAllocator: new IntentNonceAllocator(
+        createMockPublicClient(),
+        config.SETTLEMENT_CONTRACT as `0x${string}`,
+        config.TAKER_OWNER_ADDRESS as `0x${string}`,
+      ),
+      state,
+      persistState: async () => {},
+      decisionEngine: {
+        decideDispatch: async () => ({ action: "skip" }),
+        decideQuote: async () => ({ action: "defer" }),
+        makeMarketplaceDecision: async () => ({ action: "skip" }),
+        decideBookTake: async () => ({ action: "take", takeAmount: "500" }),
+      },
+      audit: {
+        log: async (event) => {
+          auditEvents.push(event);
+        },
+      },
+      sleep: async () => {},
+      now: () => 1_800_000_100,
+    });
+
+    expect(takenListingCalls).toHaveLength(0);
+    expect(auditEvents).toContain("book_take_guardrail_blocked");
+    expect(auditEvents).not.toContain("marketplace_iteration_failed");
+  });
+
+  describe("marketplace commitments and the remaining sell budget", () => {
+    const peer = "0x3333333333333333333333333333333333333333";
+    const TOKEN_A = "0x1111111111111111111111111111111111111111";
+    const TOKEN_B = "0x2222222222222222222222222222222222222222";
+    const makeThread = (status: "open" | "quoted" | "accepted") => ({
+      id: "thread-1",
+      listingId: "listing-1",
+      initiatorAddress: ownerAddress,
+      counterpartyAddress: peer,
+      status,
+      isTake: false,
+      expiresAt: 1_800_003_700,
+      createdAt: 1_800_000_000,
+      updatedAt: 1_800_000_000,
+    });
+    // The daemon sells 100 of token A in every case, as either side of the offer.
+    const terms = { deadline: 1_800_003_700, expiresAt: 1_800_003_700 };
+    const ownTerms = { ...terms, sellToken: TOKEN_A, buyToken: TOKEN_B, sellAmount: "100", minBuyAmount: "300" };
+    const peerTerms = { ...terms, sellToken: TOKEN_B, buyToken: TOKEN_A, sellAmount: "300", minBuyAmount: "100" };
+    const makeOffer = (own: boolean) => ({
+      id: "offer-1",
+      threadId: "thread-1",
+      fromAddress: own ? ownerAddress : peer,
+      ...(own ? ownTerms : peerTerms),
+      status: "pending" as const,
+      createdAt: 1_800_000_000,
+    });
+    const handoff = {
+      id: "handoff-1",
+      threadId: "thread-1",
+      offerId: "offer-1",
+      status: "awaiting_signatures" as const,
+      settlementTxHash: null,
+      failureReason: null,
+      createdAt: 1_800_000_000,
+      updatedAt: 1_800_000_000,
+    };
+
+    async function run(kase: (typeof cases)[number], remaining: bigint) {
+      const calls: string[] = [];
+      const audit: Array<{ event: string; data?: unknown }> = [];
+      const publicClient = createMockPublicClient(3n, 7n, remaining);
+      const config = parseDaemonConfig({
+        ...createConfig(),
+        RFQ_ENABLED: "false",
+        MARKETPLACE_ENABLED: "true",
+      } as unknown as NodeJS.ProcessEnv);
+      const thread = makeThread(kase.status);
+      const record = <T>(name: string, value: T) => async () => {
+        calls.push(name);
+        return value;
+      };
+      await runDaemonIteration({
+        config,
+        session: {
+          async networkRequest(_method, path, _body, schema) {
+            if (path === "/runtime/context/self") return schema.parse(selfContext);
+            return schema.parse({ items: [], generatedAt: 1_800_000_000 });
+          },
+        },
+        rfqClient: {} as never,
+        marketplaceClient: {
+          heartbeat: async () => ({ address: ownerAddress, status: "online" }),
+          getThreads: async () => (kase.tracked ? [] : [thread]),
+          getThread: async () => ({ thread, messages: [], offer: kase.offer ?? undefined }),
+          getHandoff: async () => handoff,
+          getBook: async () => ({ asks: [], bids: [] }),
+          issueOffer: record("issueOffer", makeOffer(true)),
+          acceptOffer: record("acceptOffer", makeOffer(false)),
+          createHandoff: record("createHandoff", handoff),
+          signHandoff: record("signHandoff", handoff),
+        } as never,
+        publicClient,
+        tokenDecimalsCache: new Map(),
+        tradeSigner: createViemAccountSigner(privateKeyToAccount(signerKey)),
+        nonceAllocator: new IntentNonceAllocator(
+          publicClient,
+          config.SETTLEMENT_CONTRACT as `0x${string}`,
+          config.TAKER_OWNER_ADDRESS as `0x${string}`,
+        ),
+        state: {
+          version: 2,
+          pendingDispatches: {},
+          pendingQuoteStatuses: {},
+          pendingRFQs: {},
+          marketplaceThreads: kase.tracked
+            ? { "thread-1": { offer: makeOffer(false), handoffId: "handoff-1" } }
+            : {},
+        } as DaemonState,
+        persistState: async () => {},
+        decisionEngine: {
+          decideDispatch: async () => ({ action: "skip" }),
+          decideQuote: async () => ({ action: "defer" }),
+          makeMarketplaceDecision: async () => kase.decision,
+          decideBookTake: async () => ({ action: "skip" }),
+        } as DecisionEngine,
+        audit: {
+          log: async (event, data) => {
+            audit.push({ event, data });
+          },
+        },
+        sleep: async () => {},
+        now: () => 1_800_000_100,
+      });
+      expect(audit.filter(({ event }) => event.endsWith("_failed"))).toEqual([]);
+      return { calls, audit: JSON.stringify(audit) };
+    }
+
+    const cases = [
+      {
+        name: "issuing an offer",
+        status: "open" as const,
+        offer: null,
+        tracked: false,
+        decision: { action: "issue_offer", offer: { fromAddress: ownerAddress, ...ownTerms } },
+        commits: "issueOffer",
+      },
+      {
+        name: "accepting an offer",
+        status: "quoted" as const,
+        offer: makeOffer(false),
+        tracked: false,
+        decision: { action: "create_handoff" },
+        commits: "acceptOffer",
+      },
+      {
+        name: "signing for its own accepted offer",
+        status: "accepted" as const,
+        offer: makeOffer(true),
+        tracked: false,
+        decision: { action: "skip" },
+        commits: "signHandoff",
+      },
+      {
+        name: "signing a tracked handoff",
+        status: "accepted" as const,
+        offer: makeOffer(false),
+        tracked: true,
+        decision: { action: "sign_handoff" },
+        commits: "signHandoff",
+      },
+    ];
+
+    it.each(cases)("$name needs enough budget", async (kase) => {
+      const short = await run(kase, 99n);
+      expect(short.calls).toEqual([]);
+      expect(short.audit).toContain("sell_budget_exceeded");
+
+      expect((await run(kase, 100n)).calls).toContain(kase.commits);
+    });
   });
 
   it("skips a book entry when guardrails fire", async () => {

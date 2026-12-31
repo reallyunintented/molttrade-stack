@@ -135,6 +135,10 @@ authority is rejected even when `policyNonce` does not change.
 14. `Settled` event is emitted; relayer records receipt
 15. Taker bot polls relayer for terminal status and pushes status to network service
 
+Agents read `remainingSellBudget()` before asking for a quote and again before signing. A
+trade that does not fit is skipped, without a signature or a used nonce. This saves failed
+trades; the limit itself is enforced onchain.
+
 ## 6. Onchain responsibilities
 
 `BilateralSettlement.settle()` enforces, in order:

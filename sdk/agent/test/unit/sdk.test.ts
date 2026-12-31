@@ -348,6 +348,7 @@ describe("agent sdk", () => {
           settlementNonceCalls++;
           return 7n;
         }
+        if (a.functionName === "remainingSellBudget") return 10n ** 30n;
         return 0n;
       },
     };

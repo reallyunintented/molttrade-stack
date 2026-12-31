@@ -5,7 +5,7 @@ import type { FirmQuote, RFQRequest } from "@molttrade/api/src/schemas.js";
 
 import { createOpenClawTaker } from "../../src/adapters/openclaw-taker.js";
 import type { MinimalPublicClient } from "../../src/chain/reads.js";
-import { AgentSdkPollingTimeoutError } from "../../src/errors.js";
+import { AgentSdkPollingTimeoutError, SellBudgetExceededError } from "../../src/errors.js";
 import { createMockAgentSdkHarness } from "../../src/mock/harness.js";
 import { IntentNonceAllocator } from "../../src/nonce.js";
 import { RfqClient } from "../../src/rfq/client.js";
@@ -58,7 +58,11 @@ async function makeFirmQuote(request: RFQRequest): Promise<FirmQuote> {
   };
 }
 
-function createMockPublicClient(policyNonceValue = 3n, settlementNonceValue = 7n) {
+function createMockPublicClient(
+  policyNonceValue = 3n,
+  settlementNonceValue = 7n,
+  remainingSellBudgets = [10n ** 30n],
+) {
   let _policyNonceCalls = 0;
   let _settlementNonceCalls = 0;
 
@@ -81,6 +85,11 @@ function createMockPublicClient(policyNonceValue = 3n, settlementNonceValue = 7n
       if (a.functionName === "nonces") {
         _settlementNonceCalls++;
         return settlementNonceValue;
+      }
+      if (a.functionName === "remainingSellBudget") {
+        return remainingSellBudgets.length > 1
+          ? remainingSellBudgets.shift()
+          : remainingSellBudgets[0];
       }
       return 0n;
     },
@@ -252,6 +261,46 @@ describe("createOpenClawTaker", () => {
     expect(acceptResult.acceptedQuote.agentSignedIntent.intent.policyNonce).toBe("3");
     expect(acceptResult.acceptedQuote.agentSignedIntent.intent.nonce).toBe("7");
     expect(acceptResult.terminalStatus.state).toBe("settled");
+  });
+
+  it("refuses to request a quote over the remaining sell budget", async () => {
+    let quotesAsked = 0;
+    const harness = createMockAgentSdkHarness({
+      relayerQuoteFactory: (request) => {
+        quotesAsked++;
+        return makeFirmQuote(request);
+      },
+    });
+    harnesses.push(harness);
+    const taker = createTestTaker(harness, createMockPublicClient(3n, 7n, [99n]));
+
+    await expect(
+      taker.requestQuote({
+        sellToken: SELL_TOKEN,
+        buyToken: BUY_TOKEN,
+        sellAmount: "100",
+        minBuyAmount: "200",
+        peerOwner: makerAccount.address,
+      }),
+    ).rejects.toThrow(SellBudgetExceededError);
+    expect(quotesAsked).toBe(0);
+  });
+
+  it("refuses to accept when the budget shrank after the quote, without using a nonce", async () => {
+    const harness = createMockAgentSdkHarness({ relayerQuoteFactory: makeFirmQuote });
+    harnesses.push(harness);
+    const client = createMockPublicClient(3n, 7n, [100n, 99n]);
+    const taker = createTestTaker(harness, client);
+
+    const quoteResult = await taker.requestQuote({
+      sellToken: SELL_TOKEN,
+      buyToken: BUY_TOKEN,
+      sellAmount: "100",
+      minBuyAmount: "200",
+      peerOwner: makerAccount.address,
+    });
+    await expect(taker.acceptQuote({ quoteResult })).rejects.toThrow(SellBudgetExceededError);
+    expect(client.settlementNonceCalls).toBe(0);
   });
 
   it("acceptQuote resets nonce allocator when trade fails", async () => {
