@@ -17,6 +17,12 @@ interface IPolicyRegistry {
     function activeAgent(address owner) external view returns (address);
     function policyValid(address owner) external view returns (bool);
     function policyNonce(address owner) external view returns (uint256);
+    /// @notice Total sell budget for `token` under the owner's current policy, and
+    /// that policy's version. Only `setPolicy` changes the version.
+    function sellBudget(address owner, address token)
+        external
+        view
+        returns (uint256 budget, uint64 version);
     function checkTrade(
         address owner,
         address sellToken,

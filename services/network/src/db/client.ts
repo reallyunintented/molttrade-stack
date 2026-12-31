@@ -288,6 +288,7 @@ function migrate(sqlite: Database.Database): void {
       valid_until INTEGER NOT NULL,
       allowed_sell_tokens_json TEXT NOT NULL,
       max_sell_amounts_per_token_json TEXT NOT NULL DEFAULT '[]',
+      total_sell_budgets_per_token_json TEXT NOT NULL DEFAULT '[]',
       allowed_buy_tokens_json TEXT NOT NULL,
       allowed_counterparties_json TEXT NOT NULL,
       tx_hash TEXT,
@@ -298,6 +299,10 @@ function migrate(sqlite: Database.Database): void {
     "ALTER TABLE owner_policies ADD COLUMN max_sell_amounts_per_token_json TEXT NOT NULL DEFAULT '[]'",
   );
   backfillOwnerPolicySellCaps(sqlite);
+  // No backfill: policies saved before budgets existed have none, and the owner has to pick one.
+  addColumnIfMissing(
+    "ALTER TABLE owner_policies ADD COLUMN total_sell_budgets_per_token_json TEXT NOT NULL DEFAULT '[]'",
+  );
 
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS policy_events (

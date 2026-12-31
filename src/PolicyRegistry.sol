@@ -14,12 +14,15 @@ contract PolicyRegistry is IPolicyRegistry {
     error AllowlistTooLong(uint256 length, uint256 max);
     error SellTokenLimitLengthMismatch(uint256 tokenCount, uint256 capCount);
     error DuplicateSellToken(address token);
+    error SellTokenBudgetLengthMismatch(uint256 tokenCount, uint256 budgetCount);
+    error ZeroSellBudget(address token);
 
     uint256 public constant MAX_ALLOWLIST_LENGTH = 20;
 
     struct SellTokenPolicy {
         bool allowed;
         uint256 cap; // 0 = no cap when allowed
+        uint256 budget; // total sellable under this policy version; never 0 when allowed
     }
 
     struct StoredPolicy {
@@ -53,6 +56,11 @@ contract PolicyRegistry is IPolicyRegistry {
                 addrs.allowedSellTokens.length, addrs.maxSellAmountsPerToken.length
             );
         }
+        if (addrs.allowedSellTokens.length != addrs.totalSellBudgetsPerToken.length) {
+            revert SellTokenBudgetLengthMismatch(
+                addrs.allowedSellTokens.length, addrs.totalSellBudgetsPerToken.length
+            );
+        }
         _checkAllowlistLength(addrs.allowedBuyTokens.length);
         _checkAllowlistLength(addrs.allowedCounterparties.length);
         _checkNoZeroAddresses(addrs.allowedSellTokens);
@@ -74,8 +82,13 @@ contract PolicyRegistry is IPolicyRegistry {
         p.counterpartyCount = uint64(addrs.allowedCounterparties.length);
 
         for (uint256 i = 0; i < addrs.allowedSellTokens.length; i++) {
-            _sellTokenPolicies[msg.sender][newVersion][addrs.allowedSellTokens[i]] =
-                SellTokenPolicy({ allowed: true, cap: addrs.maxSellAmountsPerToken[i] });
+            address token = addrs.allowedSellTokens[i];
+            uint256 budget = addrs.totalSellBudgetsPerToken[i];
+            // Unlimited must be chosen on purpose, never by leaving a zero.
+            if (budget == 0) revert ZeroSellBudget(token);
+            _sellTokenPolicies[msg.sender][newVersion][token] = SellTokenPolicy({
+                allowed: true, cap: addrs.maxSellAmountsPerToken[i], budget: budget
+            });
         }
         for (uint256 i = 0; i < addrs.allowedBuyTokens.length; i++) {
             _buyTokenAllowed[msg.sender][newVersion][addrs.allowedBuyTokens[i]] = true;
@@ -128,6 +141,15 @@ contract PolicyRegistry is IPolicyRegistry {
         if (!p.exists || p.isRevoked || p.isPaused) return false;
         if (p.config.validUntil != 0 && block.timestamp > p.config.validUntil) return false;
         return true;
+    }
+
+    function sellBudget(address owner, address token)
+        external
+        view
+        returns (uint256 budget, uint64 version)
+    {
+        version = _policies[owner].version;
+        budget = _sellTokenPolicies[owner][version][token].budget;
     }
 
     function checkTrade(

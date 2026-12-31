@@ -51,6 +51,7 @@ function makeDraftSeed(overrides: Partial<PolicyDraftInput> = {}): PolicyDraftIn
     validUntil: 1_800_000_000,
     allowedSellTokens: [baseProfileA.supportedAssets[0]!.tokenAddress],
     maxSellAmountsPerToken: ["1000000"],
+    totalSellBudgetsPerToken: ["5000000"],
     allowedBuyTokens: [baseProfileA.supportedAssets[1]!.tokenAddress],
     allowedCounterparties: ["0x2222222222222222222222222222222222222222"],
     ...overrides,
@@ -67,6 +68,7 @@ function makePolicyRecord(overrides: Partial<PolicyRecord> = {}): PolicyRecord {
     validUntil: 1_800_000_000,
     allowedSellTokens: [baseProfileA.supportedAssets[0]!.tokenAddress],
     maxSellAmountsPerToken: ["1000000"],
+    totalSellBudgetsPerToken: ["5000000"],
     allowedBuyTokens: [baseProfileA.supportedAssets[1]!.tokenAddress],
     allowedCounterparties: ["0x2222222222222222222222222222222222222222"],
     updatedAt: 1_710_000_000,
@@ -89,6 +91,7 @@ function makeOwnerPolicy(
       validUntil: 1_800_000_000,
       allowedSellTokens: [baseProfileA.supportedAssets[0]!.tokenAddress],
       maxSellAmountsPerToken: ["1000000"],
+      totalSellBudgetsPerToken: ["5000000"],
       allowedBuyTokens: [baseProfileA.supportedAssets[1]!.tokenAddress],
       allowedCounterparties: ["0x2222222222222222222222222222222222222222"],
       txHash: "0xabc123",
@@ -274,6 +277,52 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
+});
+
+describe("DashboardPage total sell budgets", () => {
+  const symbol = baseProfileA.supportedAssets[0]!.symbol!;
+
+  function renderWithBudgets(totalSellBudgetsPerToken: string[]) {
+    return renderDashboard(
+      makeDashboard({
+        managedAgents: [makeManagedAgent({ draftSeed: makeDraftSeed({ totalSellBudgetsPerToken }) })],
+      }),
+    );
+  }
+
+  it("blocks saving a policy from before budgets until one is entered", async () => {
+    const user = userEvent.setup();
+    const { api } = renderWithBudgets([]);
+    await waitForDashboardReady();
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save policy" });
+    expect(save.disabled).toBe(true);
+
+    // Owners must not mistake smallest units for whole tokens.
+    expect(screen.getByText(/1000000 means 1 token/)).toBeTruthy();
+    const input = screen.getByLabelText(`${symbol} total budget`);
+    await user.type(input, "0");
+    expect(save.disabled).toBe(true);
+    await user.type(input, "2500");
+    expect(save.disabled).toBe(false);
+    await user.click(save);
+    await waitFor(() => expect(api.savePolicy).toHaveBeenCalled());
+    expect(vi.mocked(api.savePolicy).mock.calls[0]![2].totalSellBudgetsPerToken).toEqual(["2500"]);
+  });
+
+  it("warns when the owner removes the limit", async () => {
+    const user = userEvent.setup();
+    const { api } = renderWithBudgets(["5000000"]);
+    await waitForDashboardReady();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: `Remove limit for ${symbol}` }));
+    expect(screen.getByRole("alert").textContent).toContain("stolen agent key could sell all");
+    await user.click(screen.getByRole("button", { name: "Save policy" }));
+    await waitFor(() => expect(api.savePolicy).toHaveBeenCalled());
+    expect(vi.mocked(api.savePolicy).mock.calls[0]![2].totalSellBudgetsPerToken).toEqual([
+      (2n ** 256n - 1n).toString(),
+    ]);
+  });
 });
 
 describe("DashboardPage live policy states", () => {

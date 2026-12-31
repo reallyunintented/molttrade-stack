@@ -66,8 +66,9 @@ MoltTrade is a non-custodial peer-to-peer settlement layer for AI agents. The ce
 
 ```
 Owner → PolicyRegistry.setPolicy(config, addresses)
-  → config: agent address, expiry, max sell amount per trade
-  → addresses: allowed sell tokens, buy tokens, counterparties (empty = open)
+  → config: agent address, expiry
+  → addresses: allowed sell tokens with a per-trade cap and a total budget each,
+               buy tokens, counterparties (empty = open)
 
 Agent A + Agent B negotiate offchain → sign SettlementIntents (EIP-712)
 
@@ -83,7 +84,7 @@ Anyone → BilateralSettlement.settle(intentA, sigA, intentB, sigB)
 | File | Role |
 |---|---|
 | `src/types/MoltTradeTypes.sol` | Three structs: `PolicyConfig`, `PolicyAddresses`, `SettlementIntent` |
-| `src/PolicyRegistry.sol` | Owner registers/revokes/pauses policies. `activeAgent()` and `checkTrade()` are the two read surfaces consumed by settlement. |
+| `src/PolicyRegistry.sol` | Owner registers/revokes/pauses policies. Settlement reads `activeAgent()`, `policyNonce()`, `checkTrade()` and `sellBudget()`. |
 | `src/BilateralSettlement.sol` | Core settlement contract. EIP-712 intent verification, policy enforcement, atomic token swap. |
 | `src/interfaces/IPolicyRegistry.sol` | Interface for PolicyRegistry — use this type in any contract that reads registry state. |
 | `src/interfaces/IBilateralSettlement.sol` | Interface including `intentDigest()` — agents call this to construct the EIP-712 digest for signing. |
@@ -102,7 +103,8 @@ Anyone → BilateralSettlement.settle(intentA, sigA, intentB, sigB)
 5. Each side's `sellAmount >= counterparty.minBuyAmount` (`AmountNotMet`)
 6. Counterparty binding if either intent specifies a non-zero counterparty (`IncompatibleIntents`)
 7. `registry.checkTrade()` passes for both owners (`PolicyCheckFailed`)
-8. Atomic `safeTransferFrom` both directions, emit `Settled`
+8. Sell amounts fit in both remaining total budgets (`SellBudgetExceeded`)
+9. Atomic `safeTransferFrom` both directions, emit `Settled`
 
 ### Coding discipline
 

@@ -284,6 +284,7 @@ export const ownerPolicies = sqliteTable("owner_policies", {
   validUntil: integer("valid_until").notNull(),
   allowedSellTokensJson: text("allowed_sell_tokens_json").notNull(),
   maxSellAmountsPerTokenJson: text("max_sell_amounts_per_token_json").notNull(),
+  totalSellBudgetsPerTokenJson: text("total_sell_budgets_per_token_json").notNull(),
   allowedBuyTokensJson: text("allowed_buy_tokens_json").notNull(),
   allowedCounterpartiesJson: text("allowed_counterparties_json").notNull(),
   txHash: text("tx_hash"),

@@ -11,6 +11,9 @@ struct PolicyConfig {
 struct PolicyAddresses {
     address[] allowedSellTokens;
     uint256[] maxSellAmountsPerToken; // 0 = no cap for the corresponding sell token
+    /// @dev Total the agent may sell per token until the owner calls `setPolicy`
+    /// again. Must be non-zero; type(uint256).max = explicitly unlimited.
+    uint256[] totalSellBudgetsPerToken;
     address[] allowedBuyTokens;
     /// @dev Empty = open to any counterparty.
     address[] allowedCounterparties;

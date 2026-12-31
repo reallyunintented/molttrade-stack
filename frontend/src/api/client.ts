@@ -5,6 +5,7 @@ import {
   type PublicAgentProfile,
 } from "@molttrade/network-service/src/profile/schemas.js";
 
+import { describeSellBudget, isValidSellBudget } from "./contracts";
 import { MOCK_SETTLEMENT_CONTRACT, mockAgentSignerByAgentId, mockDirectoryPage, mockProfilesByHandle, mockTradesById } from "./mockData";
 import {
   createInitialMockMarketplaceState,
@@ -175,17 +176,25 @@ function uniqueAddresses(values: string[]): string[] {
   return result;
 }
 
-function normalizeSellTokenCaps(
+function normalizeSellTokenLimits(
   sellTokens: string[],
   sellCaps: string[],
-): { allowedSellTokens: string[]; maxSellAmountsPerToken: string[] } {
+  sellBudgets: string[],
+): Pick<
+  PolicyDraftInput,
+  "allowedSellTokens" | "maxSellAmountsPerToken" | "totalSellBudgetsPerToken"
+> {
   if (sellTokens.length !== sellCaps.length) {
     throw new Error("Each allowed sell token must have a matching per-token sell cap");
+  }
+  if (sellTokens.length !== sellBudgets.length || !sellBudgets.every(isValidSellBudget)) {
+    throw new Error("Set a total sell budget above 0 for every allowed sell token");
   }
 
   const seen = new Set<string>();
   const allowedSellTokens: string[] = [];
   const maxSellAmountsPerToken: string[] = [];
+  const totalSellBudgetsPerToken: string[] = [];
 
   for (const [index, tokenAddress] of sellTokens.entries()) {
     const normalizedToken = normalize(ensureAddress(tokenAddress, "Sell token"));
@@ -197,9 +206,10 @@ function normalizeSellTokenCaps(
     maxSellAmountsPerToken.push(
       ensureDecimalString(sellCaps[index] ?? "0", `Sell cap for ${shortAddress(normalizedToken)}`),
     );
+    totalSellBudgetsPerToken.push(sellBudgets[index]!);
   }
 
-  return { allowedSellTokens, maxSellAmountsPerToken };
+  return { allowedSellTokens, maxSellAmountsPerToken, totalSellBudgetsPerToken };
 }
 
 function uniqueValues(values: string[]): string[] {
@@ -348,6 +358,9 @@ function readPersistedStore(): PersistedControlStore | null {
       parsed.marketplace = createInitialMockMarketplaceState(nowInSeconds());
     }
     for (const policy of Object.values(parsed.policies)) {
+      if (policy && !Array.isArray(policy.totalSellBudgetsPerToken)) {
+        policy.totalSellBudgetsPerToken = [];
+      }
       if (!policy || Array.isArray(policy.maxSellAmountsPerToken)) {
         continue;
       }
@@ -844,7 +857,7 @@ function buildPolicySummary(policy: PolicyRecord, profile: PublicAgentProfile): 
         .map((token, index) => {
           const label = resolveTokenLabel(profile, token);
           const cap = policy.maxSellAmountsPerToken[index] ?? "invalid";
-          return `${label}: ${cap === "0" ? "uncapped" : `${cap} units`}`;
+          return `${label}: ${cap === "0" ? "uncapped" : `${cap} smallest units`} per trade, ${describeSellBudget(policy.totalSellBudgetsPerToken[index])}`;
         })
         .join(", ")
       : "none";
@@ -860,7 +873,7 @@ function buildPolicySummary(policy: PolicyRecord, profile: PublicAgentProfile): 
   return [
     `Agent signer ${shortAddress(policy.agentAddress)} is ${policy.lifecycleState}.`,
     `${formatPolicyExpiry(policy.validUntil)}.`,
-    `Sell-side caps: ${sellCaps}.`,
+    `Sell-side limits: ${sellCaps}.`,
     `Allowed buy tokens: ${buyTokens}.`,
     `Counterparties: ${counterparties}.`,
   ];
@@ -875,7 +888,12 @@ function computeRequiredApproval(policy: PolicyRecord, tokenAddress: string): st
   }
 
   const configuredCap = policy.maxSellAmountsPerToken[index] ?? "0";
-  return configuredCap === "0" ? UNLIMITED_APPROVAL_AMOUNT : configuredCap;
+  if (configuredCap !== "0") {
+    return configuredCap;
+  }
+  // Uncapped trades still never need more than the total budget.
+  const budget = policy.totalSellBudgetsPerToken[index];
+  return isValidSellBudget(budget) ? budget : "0";
 }
 
 function computeApprovalStatus(requiredAmount: string, approvedAmount: string): TokenApprovalRecord["status"] {
@@ -906,6 +924,7 @@ function createInitialPolicy(profile: PublicAgentProfile): PolicyRecord {
     validUntil: 1_713_600_000,
     allowedSellTokens: profile.supportedAssets.length > 0 ? [sellToken] : [],
     maxSellAmountsPerToken: profile.supportedAssets.length > 0 ? ["0"] : [],
+    totalSellBudgetsPerToken: profile.supportedAssets.length > 0 ? ["1000000"] : [],
     allowedBuyTokens: [buyToken],
     allowedCounterparties: profile.supportedCounterparties.map(
       (counterparty) => counterparty.counterpartyAddress,
@@ -1346,6 +1365,7 @@ function buildManagedAgentControl(
           validUntil: policy.validUntil,
           allowedSellTokens: [...policy.allowedSellTokens],
           maxSellAmountsPerToken: [...policy.maxSellAmountsPerToken],
+          totalSellBudgetsPerToken: [...policy.totalSellBudgetsPerToken],
           allowedBuyTokens: [...policy.allowedBuyTokens],
           allowedCounterparties: [...policy.allowedCounterparties],
         }
@@ -2618,9 +2638,10 @@ export function createMockAppApi(): AppApi {
       const profile = assertOwnership(store, ownerAddress, agentId);
       const existing = store.policies[agentId];
       const agentAddress = ensureAddress(draft.agentAddress, "Agent address");
-      const { allowedSellTokens, maxSellAmountsPerToken } = normalizeSellTokenCaps(
+      const { allowedSellTokens, maxSellAmountsPerToken, totalSellBudgetsPerToken } = normalizeSellTokenLimits(
         draft.allowedSellTokens,
         draft.maxSellAmountsPerToken,
+        draft.totalSellBudgetsPerToken,
       );
       const allowedBuyTokens = uniqueAddresses(draft.allowedBuyTokens);
       const allowedCounterparties = uniqueAddresses(draft.allowedCounterparties);
@@ -2648,6 +2669,7 @@ export function createMockAppApi(): AppApi {
             validUntil: draft.validUntil,
             allowedSellTokens,
             maxSellAmountsPerToken,
+            totalSellBudgetsPerToken,
             allowedBuyTokens,
             allowedCounterparties,
             lifecycleState: "active",

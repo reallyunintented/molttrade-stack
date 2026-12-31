@@ -51,6 +51,8 @@ export interface PolicyDraftInput {
   validUntil: number;
   allowedSellTokens: string[];
   maxSellAmountsPerToken: string[];
+  /** Total the agent may sell per token until the policy is saved again. */
+  totalSellBudgetsPerToken: string[];
   allowedBuyTokens: string[];
   allowedCounterparties: string[];
 }
@@ -119,6 +121,8 @@ export interface OwnerPolicySnapshot {
   validUntil: number;
   allowedSellTokens: string[];
   maxSellAmountsPerToken: string[];
+  /** Total the agent may sell per token until the policy is saved again. */
+  totalSellBudgetsPerToken: string[];
   allowedBuyTokens: string[];
   allowedCounterparties: string[];
   txHash: string | null;

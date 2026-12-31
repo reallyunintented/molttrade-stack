@@ -84,6 +84,7 @@ const POLICY_REGISTRY_ABI = [
         components: [
           { name: "allowedSellTokens", type: "address[]" },
           { name: "maxSellAmountsPerToken", type: "uint256[]" },
+          { name: "totalSellBudgetsPerToken", type: "uint256[]" },
           { name: "allowedBuyTokens", type: "address[]" },
           { name: "allowedCounterparties", type: "address[]" },
         ],
@@ -93,6 +94,9 @@ const POLICY_REGISTRY_ABI = [
     stateMutability: "nonpayable",
   },
 ] as const;
+
+// Keep in sync with services/network/scripts/local-seed.ts.
+const LOCAL_SELL_BUDGET = 1_000_000n * 10n ** 18n;
 
 export interface E2EAccounts {
   relayer: ReturnType<typeof privateKeyToAccount>;
@@ -294,6 +298,7 @@ export async function deployFixture(rpcUrl: string, chainId = 8453): Promise<Dep
       {
         allowedSellTokens: [tokenA, tokenB],
         maxSellAmountsPerToken: [0n, 0n],
+        totalSellBudgetsPerToken: [LOCAL_SELL_BUDGET, LOCAL_SELL_BUDGET],
         allowedBuyTokens: [tokenA, tokenB],
         allowedCounterparties: [],
       },
@@ -311,6 +316,7 @@ export async function deployFixture(rpcUrl: string, chainId = 8453): Promise<Dep
       {
         allowedSellTokens: [tokenA, tokenB],
         maxSellAmountsPerToken: [0n, 0n],
+        totalSellBudgetsPerToken: [LOCAL_SELL_BUDGET, LOCAL_SELL_BUDGET],
         allowedBuyTokens: [tokenA, tokenB],
         allowedCounterparties: [],
       },

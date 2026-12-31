@@ -21,6 +21,7 @@ import type {
   MarketplaceThread,
 } from "../api/marketplace-types";
 import { Badge, EmptyState, LoadingState, MetricCard, PageIntro, Panel } from "../components/primitives";
+import { UNLIMITED_SELL_BUDGET, describeSellBudget, isValidSellBudget } from "../api/contracts";
 import { RuntimeCard } from "../components/runtime/RuntimeCard";
 import { ConnectRuntimeFlow } from "../components/runtime/ConnectRuntimeFlow";
 import { RuntimeBundlePanel } from "../components/runtime/RuntimeBundlePanel";
@@ -89,6 +90,9 @@ function recentTradeTone(state: DashboardData["recentTrades"][number]["state"]) 
   return "warning";
 }
 
+const SMALLEST_UNIT_NOTE =
+  "Amounts are in each token's smallest unit, not whole tokens. For a token with 6 decimals, 1000000 means 1 token.";
+
 function formatDraftSummary(
   managedAgent: ManagedAgentControl,
   draft: PolicyDraftInput,
@@ -104,10 +108,11 @@ function formatDraftSummary(
       ? "The policy never expires unless paused or revoked."
       : `The policy expires on ${new Date(draft.validUntil * 1000).toLocaleString()}.`,
     draft.allowedSellTokens.length > 0
-      ? `Sell-side caps: ${draft.allowedSellTokens
+      ? `Sell-side limits: ${draft.allowedSellTokens
         .map((tokenAddress, index) => {
           const cap = draft.maxSellAmountsPerToken[index] ?? "0";
-          return `${tokenLabel(tokenAddress)} (${cap === "0" ? "uncapped" : `${cap} units`})`;
+          const budget = describeSellBudget(draft.totalSellBudgetsPerToken[index]);
+          return `${tokenLabel(tokenAddress)} (${cap === "0" ? "uncapped" : `${cap} smallest units`} per trade, ${budget})`;
         })
         .join(", ")}.`
       : "No sell tokens selected, so the policy would block trading.",
@@ -120,11 +125,14 @@ function formatDraftSummary(
   ];
 }
 
-function alignDraftSellCaps(draft: PolicyDraftInput): PolicyDraftInput {
+function alignDraftSellLimits(draft: PolicyDraftInput): PolicyDraftInput {
   return {
     ...draft,
     maxSellAmountsPerToken: draft.allowedSellTokens.map(
       (_tokenAddress, index) => draft.maxSellAmountsPerToken[index] ?? "0",
+    ),
+    totalSellBudgetsPerToken: draft.allowedSellTokens.map(
+      (_tokenAddress, index) => draft.totalSellBudgetsPerToken[index] ?? "",
     ),
   };
 }
@@ -136,10 +144,11 @@ function buildInitialDraft(managedAgent: ManagedAgentControl): PolicyDraftInput 
       validUntil: 0,
       allowedSellTokens: [],
       maxSellAmountsPerToken: [],
+      totalSellBudgetsPerToken: [],
       allowedBuyTokens: [],
       allowedCounterparties: [],
     };
-  return alignDraftSellCaps(draft);
+  return alignDraftSellLimits(draft);
 }
 
 function emergencyBannerSubtitle(ownerPolicy: OwnerPolicyView): string {
@@ -562,6 +571,8 @@ export function DashboardPage() {
     ownerPolicy.mode === "missing_active" ||
     (ownerPolicy.mode === "cached" && (ownerPolicy.mayBeStale || !ownerPolicy.hasCompleteConfig));
 
+  const budgetMissing =
+    draft !== null && !draft.totalSellBudgetsPerToken.every(isValidSellBudget);
   const policySummary = draft ? formatDraftSummary(selectedManagedAgent, draft) : [];
 
   function agentPolicyBadge() {
@@ -610,12 +621,16 @@ export function DashboardPage() {
             maxSellAmountsPerToken: current.maxSellAmountsPerToken.filter(
               (_, candidate) => candidate !== index,
             ),
+            totalSellBudgetsPerToken: current.totalSellBudgetsPerToken.filter(
+              (_, candidate) => candidate !== index,
+            ),
           };
         }
         return {
           ...current,
           allowedSellTokens: [...current.allowedSellTokens, tokenAddress],
           maxSellAmountsPerToken: [...current.maxSellAmountsPerToken, "0"],
+          totalSellBudgetsPerToken: [...current.totalSellBudgetsPerToken, ""],
         };
       }
 
@@ -631,7 +646,11 @@ export function DashboardPage() {
     });
   }
 
-  function updateSellTokenCap(tokenAddress: string, nextValue: string) {
+  function updateSellTokenLimit(
+    listKey: "maxSellAmountsPerToken" | "totalSellBudgetsPerToken",
+    tokenAddress: string,
+    nextValue: string,
+  ) {
     setDraft((current) => {
       if (!current) {
         return current;
@@ -644,11 +663,11 @@ export function DashboardPage() {
         return current;
       }
 
-      const maxSellAmountsPerToken = [...current.maxSellAmountsPerToken];
-      maxSellAmountsPerToken[index] = nextValue;
+      const limits = [...current[listKey]];
+      limits[index] = nextValue;
       return {
         ...current,
-        maxSellAmountsPerToken,
+        [listKey]: limits,
       };
     });
   }
@@ -858,7 +877,6 @@ export function DashboardPage() {
                   <RuntimeCard
                     key={runtime.id}
                     runtime={runtime}
-                    events={runtimeEvents[runtime.id]}
                     onViewBundle={async () => {
                       try {
                         const b = await api.getRuntimeConnectionBundle(selectedAgentId, runtime.id);
@@ -1027,7 +1045,8 @@ export function DashboardPage() {
                 </div>
 
                 <div className="control-subsection control-subsection-spaced">
-                  <div className="eyebrow">Per-token sell caps</div>
+                  <div className="eyebrow">Sell caps per trade</div>
+                  <p>{SMALLEST_UNIT_NOTE}</p>
                   {draft.allowedSellTokens.length === 0 ? (
                     <Badge tone="muted">Select at least one sell token to define a cap.</Badge>
                   ) : (
@@ -1040,19 +1059,74 @@ export function DashboardPage() {
                         const label = asset?.symbol ?? shortAddress(tokenAddress);
                         return (
                           <label className="field" key={`sell-cap-${tokenAddress}`}>
-                            <span>{label} sell cap</span>
+                            <span>{label} cap per trade</span>
                             <input
                               value={draft.maxSellAmountsPerToken[index] ?? "0"}
                               onChange={(event) =>
-                                updateSellTokenCap(
+                                updateSellTokenLimit(
+                                  "maxSellAmountsPerToken",
                                   tokenAddress,
                                   event.target.value.replace(/[^\d]/g, "") || "0",
                                 )
                               }
                               placeholder="0"
                             />
-                            <small>Units of {label}. Use 0 for uncapped.</small>
+                            <small>In smallest units of {label}. Use 0 for uncapped.</small>
                           </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="control-subsection control-subsection-spaced">
+                  <div className="eyebrow">Total sell budgets</div>
+                  <p>
+                    The most your agent can sell in total until you save the policy again. If its key
+                    is stolen, this is what you can lose. Saving gives a full new budget.
+                  </p>
+                  {draft.allowedSellTokens.length === 0 ? (
+                    <Badge tone="muted">Select at least one sell token to set a budget.</Badge>
+                  ) : (
+                    <div className="form-grid">
+                      {draft.allowedSellTokens.map((tokenAddress, index) => {
+                        const asset = selectedProfile.supportedAssets.find(
+                          (candidate) =>
+                            candidate.tokenAddress.toLowerCase() === tokenAddress.toLowerCase(),
+                        );
+                        const label = asset?.symbol ?? shortAddress(tokenAddress);
+                        const budget = draft.totalSellBudgetsPerToken[index] ?? "";
+                        const unlimited = budget === UNLIMITED_SELL_BUDGET;
+                        const setBudget = (value: string) =>
+                          updateSellTokenLimit("totalSellBudgetsPerToken", tokenAddress, value);
+                        return (
+                          <div className="field" key={`sell-budget-${tokenAddress}`}>
+                            <label className="field">
+                              <span>{label} total budget</span>
+                              <input
+                                disabled={unlimited}
+                                value={unlimited ? "Unlimited" : budget}
+                                onChange={(event) =>
+                                  setBudget(event.target.value.replace(/[^\d]/g, "").replace(/^0+/, ""))
+                                }
+                                placeholder="Required"
+                              />
+                            </label>
+                            {unlimited ? (
+                              <p className="error-text" role="alert">
+                                No limit: a stolen agent key could sell all your {label}.
+                              </p>
+                            ) : (
+                              <small>In smallest units of {label}, fees included.</small>
+                            )}
+                            <button
+                              className="button button-secondary"
+                              onClick={() => setBudget(unlimited ? "" : UNLIMITED_SELL_BUDGET)}
+                              type="button"
+                            >
+                              {unlimited ? `Set a limit for ${label}` : `Remove limit for ${label}`}
+                            </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -1113,10 +1187,13 @@ export function DashboardPage() {
               </>
             )}
 
+            {budgetMissing && (
+              <p className="error-text">Set a total budget for every sell token before saving.</p>
+            )}
             <div className="button-row">
               <button
                 className="button"
-                disabled={busyAction !== null}
+                disabled={busyAction !== null || budgetMissing}
                 onClick={() =>
                   void runAction("save-policy", async () => {
                     if (!draft) return;

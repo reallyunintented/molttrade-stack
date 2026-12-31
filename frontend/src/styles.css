@@ -1062,6 +1062,10 @@ h3 {
   color: var(--danger);
 }
 
+.error-text + .button-row {
+  margin-top: 0.75rem;
+}
+
 .profile-hero {
   display: grid;
   grid-template-columns: 2fr 1.2fr;

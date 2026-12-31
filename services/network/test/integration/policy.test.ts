@@ -91,6 +91,7 @@ describe("GET /owner-policy", () => {
         validUntil: 0,
         allowedSellTokens: [],
         maxSellAmountsPerToken: [],
+        totalSellBudgetsPerToken: [],
         allowedBuyTokens: [],
         allowedCounterparties: [],
       }),
@@ -122,6 +123,7 @@ describe("GET /owner-policy", () => {
         validUntil: 0,
         allowedSellTokens: [],
         maxSellAmountsPerToken: [],
+        totalSellBudgetsPerToken: [],
         allowedBuyTokens: [],
         allowedCounterparties: [],
       }),
@@ -201,6 +203,7 @@ describe("GET /owner-policy", () => {
         validUntil: 0,
         allowedSellTokens: [],
         maxSellAmountsPerToken: [],
+        totalSellBudgetsPerToken: [],
         allowedBuyTokens: [],
         allowedCounterparties: [],
       }),
@@ -240,6 +243,7 @@ describe("PUT /owner-policy", () => {
           "0xbbbb000000000000000000000000000000000002",
         ],
         maxSellAmountsPerToken: ["500000000", "750000000"],
+        totalSellBudgetsPerToken: ["900000000", "900000000"],
         allowedBuyTokens: ["0xcccc000000000000000000000000000000000003"],
         allowedCounterparties: ["0xdddd000000000000000000000000000000000004"],
         txHash: "0x" + "ab".repeat(32),
@@ -269,6 +273,7 @@ describe("PUT /owner-policy", () => {
         validUntil: 9999999,
         allowedSellTokens: ["0xaaaa000000000000000000000000000000000001"],
         maxSellAmountsPerToken: ["500000000"],
+        totalSellBudgetsPerToken: ["900000000"],
         allowedBuyTokens: ["0xbbbb000000000000000000000000000000000002"],
         allowedCounterparties: [],
       }),
@@ -289,6 +294,34 @@ describe("PUT /owner-policy", () => {
     expect(body.lifecycleState).toBe("paused");
     expect(body.hasCompleteConfig).toBe(true); // preserved from full write
     expect(body.maxSellAmountsPerToken).toEqual(["500000000"]); // config preserved
+    expect(body.totalSellBudgetsPerToken).toEqual(["900000000"]);
+  });
+
+  it.each([
+    ["a zero budget", ["0"]],
+    ["a missing budget", []],
+    ["no budget field", undefined],
+  ])("mode full rejects %s", async (_label, totalSellBudgetsPerToken) => {
+    const { app, db } = testApp;
+    const { token } = seedOwnerSession(db, OWNER);
+    const res = await app.request("/owner-policy", {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        mode: "full",
+        agentAddress: AGENT,
+        lifecycleState: "active",
+        policyNonce: 1,
+        validUntil: 0,
+        allowedSellTokens: ["0xaaaa000000000000000000000000000000000001"],
+        maxSellAmountsPerToken: ["500"],
+        totalSellBudgetsPerToken,
+        allowedBuyTokens: ["0xbbbb000000000000000000000000000000000002"],
+        allowedCounterparties: [],
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain("totalSellBudgetsPerToken");
   });
 
   it("mode lifecycle_only on missing row creates partial row with hasCompleteConfig false", async () => {
@@ -330,6 +363,7 @@ describe("PUT /owner-policy", () => {
           "0xbbbb000000000000000000000000000000000002",
         ],
         maxSellAmountsPerToken: ["500000000"],
+        totalSellBudgetsPerToken: ["900000000"],
         allowedBuyTokens: ["0xcccc000000000000000000000000000000000003"],
         allowedCounterparties: [],
       }),

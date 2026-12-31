@@ -2,6 +2,7 @@
 pragma solidity 0.8.24;
 
 import "forge-std/Test.sol";
+import "./Budgets.sol";
 import "../src/BilateralSettlement.sol";
 import "../src/PolicyRegistry.sol";
 import "../src/types/MoltTradeTypes.sol";
@@ -66,6 +67,7 @@ contract BilateralSettlementTest is Test {
         PolicyAddresses memory addrs = PolicyAddresses({
             allowedSellTokens: s,
             maxSellAmountsPerToken: sellCaps,
+            totalSellBudgetsPerToken: unlimitedBudgets(s.length),
             allowedBuyTokens: b,
             allowedCounterparties: cp
         });
@@ -604,6 +606,7 @@ contract BilateralSettlementTest is Test {
             PolicyAddresses({
                 allowedSellTokens: s,
                 maxSellAmountsPerToken: sellCaps,
+                totalSellBudgetsPerToken: unlimitedBudgets(s.length),
                 allowedBuyTokens: b,
                 allowedCounterparties: cp
             })
@@ -628,6 +631,7 @@ contract BilateralSettlementTest is Test {
             PolicyAddresses({
                 allowedSellTokens: s,
                 maxSellAmountsPerToken: sellCaps,
+                totalSellBudgetsPerToken: unlimitedBudgets(s.length),
                 allowedBuyTokens: b,
                 allowedCounterparties: cp
             })

@@ -89,6 +89,12 @@ const policyBody = {
   validUntil: 0,
   allowedSellTokens: [TOKEN_A, TOKEN_B, TOKEN_C],
   maxSellAmountsPerToken: ["0", "0", "0"],
+  // Keep in sync with session5-setup.mjs.
+  totalSellBudgetsPerToken: [
+    (1_000_000n * 10n ** 18n).toString(),
+    (1_000_000n * 10n ** 18n).toString(),
+    (1_000_000n * 10n ** 6n).toString(),
+  ],
   allowedBuyTokens: [TOKEN_A, TOKEN_B, TOKEN_C],
   allowedCounterparties: [],
 };

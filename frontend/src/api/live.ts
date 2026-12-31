@@ -63,7 +63,7 @@ import type {
   TradeThreadData,
   TradingWorkspaceData,
 } from "./client.js";
-import { POLICY_REGISTRY_ABI } from "./contracts.js";
+import { POLICY_REGISTRY_ABI, isValidSellBudget } from "./contracts.js";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -251,6 +251,7 @@ function buildManagedAgents(
         validUntil: snapshot.validUntil,
         allowedSellTokens: snapshot.allowedSellTokens,
         maxSellAmountsPerToken: snapshot.maxSellAmountsPerToken,
+        totalSellBudgetsPerToken: snapshot.totalSellBudgetsPerToken,
         allowedBuyTokens: snapshot.allowedBuyTokens,
         allowedCounterparties: snapshot.allowedCounterparties,
         updatedAt: snapshot.updatedAt,
@@ -260,6 +261,7 @@ function buildManagedAgents(
         validUntil: snapshot.validUntil,
         allowedSellTokens: [...snapshot.allowedSellTokens],
         maxSellAmountsPerToken: [...snapshot.maxSellAmountsPerToken],
+        totalSellBudgetsPerToken: [...snapshot.totalSellBudgetsPerToken],
         allowedBuyTokens: [...snapshot.allowedBuyTokens],
         allowedCounterparties: [...snapshot.allowedCounterparties],
       };
@@ -280,6 +282,7 @@ function buildManagedAgents(
           validUntil: snapshot.validUntil,
           allowedSellTokens: [...snapshot.allowedSellTokens],
           maxSellAmountsPerToken: [...snapshot.maxSellAmountsPerToken],
+          totalSellBudgetsPerToken: [...snapshot.totalSellBudgetsPerToken],
           allowedBuyTokens: [...snapshot.allowedBuyTokens],
           allowedCounterparties: [...snapshot.allowedCounterparties],
         }
@@ -655,6 +658,12 @@ export function createLiveAppApi(networkUrl: string, initialToken?: string): App
       draft: PolicyDraftInput,
       onProgress?: (tx: ControlTxRecord) => void,
     ): Promise<void> {
+      if (
+        draft.totalSellBudgetsPerToken.length !== draft.allowedSellTokens.length ||
+        !draft.totalSellBudgetsPerToken.every(isValidSellBudget)
+      ) {
+        throw new Error("Set a total sell budget above 0 for every allowed sell token");
+      }
       const chainConfig = await getChainConfig();
 
       const { txHash, newNonce } = await writeAndWait(
@@ -676,6 +685,7 @@ export function createLiveAppApi(networkUrl: string, initialToken?: string): App
             {
               allowedSellTokens: draft.allowedSellTokens as `0x${string}`[],
               maxSellAmountsPerToken: draft.maxSellAmountsPerToken.map((value) => BigInt(value)),
+              totalSellBudgetsPerToken: draft.totalSellBudgetsPerToken.map((value) => BigInt(value)),
               allowedBuyTokens: draft.allowedBuyTokens as `0x${string}`[],
               allowedCounterparties: draft.allowedCounterparties as `0x${string}`[],
             },
@@ -696,6 +706,7 @@ export function createLiveAppApi(networkUrl: string, initialToken?: string): App
           validUntil: draft.validUntil,
           allowedSellTokens: draft.allowedSellTokens,
           maxSellAmountsPerToken: draft.maxSellAmountsPerToken,
+          totalSellBudgetsPerToken: draft.totalSellBudgetsPerToken,
           allowedBuyTokens: draft.allowedBuyTokens,
           allowedCounterparties: draft.allowedCounterparties,
           txHash,

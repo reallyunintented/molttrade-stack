@@ -25,7 +25,10 @@ Mitigation:
 
 - strict typed action validation
 - onchain whitelist checks
-- cap enforcement
+- cap enforcement per trade
+- a total sell budget per token, which bounds the loss from repeated trades. It does
+  not bound the price: a stolen agent key can still sell the whole budget for almost
+  nothing. Saving a policy grants a full new budget, so revoke a suspect key first
 
 ### 2. Replay
 

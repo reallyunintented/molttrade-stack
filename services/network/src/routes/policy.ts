@@ -32,6 +32,9 @@ const FullWriteSchema = z.object({
   maxSellAmountsPerToken: z.array(
     z.string().regex(/^\d+$/, "Must be a non-negative integer string"),
   ),
+  totalSellBudgetsPerToken: z.array(
+    z.string().regex(/^[1-9]\d*$/, "Must be a positive integer string"),
+  ),
   allowedBuyTokens: z.array(AddressSchema),
   allowedCounterparties: z.array(AddressSchema),
   txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
@@ -59,6 +62,13 @@ const OwnerPolicyWriteSchema = z
         message: "allowedSellTokens and maxSellAmountsPerToken must have the same length",
       });
     }
+    if (value.allowedSellTokens.length !== value.totalSellBudgetsPerToken.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["totalSellBudgetsPerToken"],
+        message: "allowedSellTokens and totalSellBudgetsPerToken must have the same length",
+      });
+    }
   });
 
 function serializeOwnerPolicyRow(row: OwnerPolicyRow) {
@@ -72,6 +82,7 @@ function serializeOwnerPolicyRow(row: OwnerPolicyRow) {
     validUntil: row.validUntil,
     allowedSellTokens: JSON.parse(row.allowedSellTokensJson) as string[],
     maxSellAmountsPerToken: JSON.parse(row.maxSellAmountsPerTokenJson) as string[],
+    totalSellBudgetsPerToken: JSON.parse(row.totalSellBudgetsPerTokenJson) as string[],
     allowedBuyTokens: JSON.parse(row.allowedBuyTokensJson) as string[],
     allowedCounterparties: JSON.parse(row.allowedCounterpartiesJson) as string[],
     txHash: row.txHash,
@@ -187,6 +198,7 @@ export function policyRouter(deps: AppDeps): Hono {
         validUntil: body.validUntil,
         allowedSellTokens: body.allowedSellTokens,
         maxSellAmountsPerToken: body.maxSellAmountsPerToken,
+        totalSellBudgetsPerToken: body.totalSellBudgetsPerToken,
         allowedBuyTokens: body.allowedBuyTokens,
         allowedCounterparties: body.allowedCounterparties,
         txHash: body.txHash,

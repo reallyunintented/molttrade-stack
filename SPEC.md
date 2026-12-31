@@ -80,7 +80,9 @@ with both signed intents; the contract validates both sides atomically.
 Each policy binds:
 - `agent`
 - `validUntil`
-- `maxSellAmountPerTrade`
+- `maxSellAmountsPerToken` (per trade; `0` = uncapped)
+- `totalSellBudgetsPerToken` (total until the next `setPolicy`, fees included; `0` is
+  rejected, `type(uint256).max` = explicitly unlimited)
 - allowed sell tokens
 - allowed buy tokens
 - allowed counterparties
@@ -149,8 +151,9 @@ authority is rejected even when `policyNonce` does not change.
 10. `address(0)` counterparties are forbidden
 11. `policyNonce` matches current registry nonce for both owners
 12. `registry.checkTrade()` passes for both owners
-13. Pre/post balance deltas satisfy minimums
-14. `safeTransferFrom` executes both directions atomically
+13. Both sell amounts fit in the remaining total sell budgets, which are then reduced
+14. Pre/post balance deltas satisfy minimums
+15. `safeTransferFrom` executes both directions atomically
 
 Important safety notes:
 - Nonce increments are safe because any revert rolls back all state changes in

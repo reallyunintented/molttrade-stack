@@ -482,6 +482,7 @@ describe("createLiveAppApi", () => {
           validUntil: 0,
           allowedSellTokens: [],
           maxSellAmountsPerToken: [],
+          totalSellBudgetsPerToken: [],
           allowedBuyTokens: [],
           allowedCounterparties: [],
           txHash: null,
@@ -535,6 +536,7 @@ describe("createLiveAppApi", () => {
           validUntil: 0,
           allowedSellTokens: [],
           maxSellAmountsPerToken: [],
+          totalSellBudgetsPerToken: [],
           allowedBuyTokens: [],
           allowedCounterparties: [],
         }),
@@ -556,6 +558,7 @@ describe("createLiveAppApi", () => {
         validUntil: 9999,
         allowedSellTokens: ["0x3333333333333333333333333333333333333333"],
         maxSellAmountsPerToken: ["500"],
+        totalSellBudgetsPerToken: ["2000"],
         allowedBuyTokens: ["0x4444444444444444444444444444444444444444"],
         allowedCounterparties: [],
       };
@@ -577,7 +580,28 @@ describe("createLiveAppApi", () => {
       expect(body.txHash).toBe("0xdeadbeef01");
       expect(body.allowedSellTokens).toEqual(draft.allowedSellTokens);
       expect(body.maxSellAmountsPerToken).toEqual(draft.maxSellAmountsPerToken);
+      expect(body.totalSellBudgetsPerToken).toEqual(["2000"]);
     });
+
+    it.each([[["0"]], [[""]], [[]]])(
+      "refuses budgets %j before asking the wallet",
+      async (totalSellBudgetsPerToken) => {
+        const fetchMock = stubFetch({ body: CHAIN_CONFIG });
+        const api = createLiveAppApi("http://localhost:4000", "test-token");
+        await expect(
+          api.savePolicy(OWNER, AGENT_ID, {
+            agentAddress: "0x2222222222222222222222222222222222222222",
+            validUntil: 0,
+            allowedSellTokens: ["0x3333333333333333333333333333333333333333"],
+            maxSellAmountsPerToken: ["500"],
+            totalSellBudgetsPerToken,
+            allowedBuyTokens: ["0x4444444444444444444444444444444444444444"],
+            allowedCounterparties: [],
+          }),
+        ).rejects.toThrow("total sell budget");
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // ── pausePolicy ──────────────────────────────────────────────────────────
