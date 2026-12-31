@@ -297,6 +297,8 @@ describe("DashboardPage total sell budgets", () => {
     const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save policy" });
     expect(save.disabled).toBe(true);
 
+    // Owners must not mistake smallest units for whole tokens.
+    expect(screen.getByText(/1000000 means 1 token/)).toBeTruthy();
     const input = screen.getByLabelText(`${symbol} total budget`);
     await user.type(input, "0");
     expect(save.disabled).toBe(true);

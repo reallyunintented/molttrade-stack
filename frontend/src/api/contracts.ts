@@ -11,7 +11,7 @@ export function describeSellBudget(value: string | undefined): string {
   if (!isValidSellBudget(value)) {
     return "no total budget set";
   }
-  return value === UNLIMITED_SELL_BUDGET ? "UNLIMITED in total" : `${value} units in total`;
+  return value === UNLIMITED_SELL_BUDGET ? "UNLIMITED in total" : `${value} smallest units in total`;
 }
 
 /**

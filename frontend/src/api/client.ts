@@ -857,7 +857,7 @@ function buildPolicySummary(policy: PolicyRecord, profile: PublicAgentProfile): 
         .map((token, index) => {
           const label = resolveTokenLabel(profile, token);
           const cap = policy.maxSellAmountsPerToken[index] ?? "invalid";
-          return `${label}: ${cap === "0" ? "uncapped" : `${cap} units`} per trade, ${describeSellBudget(policy.totalSellBudgetsPerToken[index])}`;
+          return `${label}: ${cap === "0" ? "uncapped" : `${cap} smallest units`} per trade, ${describeSellBudget(policy.totalSellBudgetsPerToken[index])}`;
         })
         .join(", ")
       : "none";

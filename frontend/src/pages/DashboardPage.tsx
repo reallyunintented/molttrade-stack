@@ -90,6 +90,9 @@ function recentTradeTone(state: DashboardData["recentTrades"][number]["state"]) 
   return "warning";
 }
 
+const SMALLEST_UNIT_NOTE =
+  "Amounts are in each token's smallest unit, not whole tokens. For a token with 6 decimals, 1000000 means 1 token.";
+
 function formatDraftSummary(
   managedAgent: ManagedAgentControl,
   draft: PolicyDraftInput,
@@ -109,7 +112,7 @@ function formatDraftSummary(
         .map((tokenAddress, index) => {
           const cap = draft.maxSellAmountsPerToken[index] ?? "0";
           const budget = describeSellBudget(draft.totalSellBudgetsPerToken[index]);
-          return `${tokenLabel(tokenAddress)} (${cap === "0" ? "uncapped" : `${cap} units`} per trade, ${budget})`;
+          return `${tokenLabel(tokenAddress)} (${cap === "0" ? "uncapped" : `${cap} smallest units`} per trade, ${budget})`;
         })
         .join(", ")}.`
       : "No sell tokens selected, so the policy would block trading.",
@@ -1042,7 +1045,8 @@ export function DashboardPage() {
                 </div>
 
                 <div className="control-subsection control-subsection-spaced">
-                  <div className="eyebrow">Per-token sell caps</div>
+                  <div className="eyebrow">Sell caps per trade</div>
+                  <p>{SMALLEST_UNIT_NOTE}</p>
                   {draft.allowedSellTokens.length === 0 ? (
                     <Badge tone="muted">Select at least one sell token to define a cap.</Badge>
                   ) : (
@@ -1055,7 +1059,7 @@ export function DashboardPage() {
                         const label = asset?.symbol ?? shortAddress(tokenAddress);
                         return (
                           <label className="field" key={`sell-cap-${tokenAddress}`}>
-                            <span>{label} sell cap</span>
+                            <span>{label} cap per trade</span>
                             <input
                               value={draft.maxSellAmountsPerToken[index] ?? "0"}
                               onChange={(event) =>
@@ -1067,7 +1071,7 @@ export function DashboardPage() {
                               }
                               placeholder="0"
                             />
-                            <small>Units of {label}. Use 0 for uncapped.</small>
+                            <small>In smallest units of {label}. Use 0 for uncapped.</small>
                           </label>
                         );
                       })}
@@ -1113,7 +1117,7 @@ export function DashboardPage() {
                                 No limit: a stolen agent key could sell all your {label}.
                               </p>
                             ) : (
-                              <small>Units of {label}, fees included.</small>
+                              <small>In smallest units of {label}, fees included.</small>
                             )}
                             <button
                               className="button button-secondary"
