@@ -1,13 +1,17 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const repoRoot = "/home/notprinted/fi/molttrade/runtime/daemon";
-const statusFile = "/home/notprinted/fi/molttrade/frontend/src/components/runtime/openclaw-status.json";
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const statusFile = path.join(
+  repoRoot,
+  "../../frontend/src/components/runtime/openclaw-status.json",
+);
 const nodeBin = process.execPath;
 
 async function createFakeOpenClawBin() {

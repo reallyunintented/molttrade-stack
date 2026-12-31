@@ -763,10 +763,19 @@ export function createMockAgentSdkHarness(options?: {
       RuntimeTrustContextSchema.parse({
         agentId,
         ownerVerified: true,
+        identity: { ownershipVerified: true },
+        authorization: { runtimeAuthorized: true, state: "allow", reasons: [] },
         recentActivity: {
           lastSettledAt: 1_710_000_111,
           completedTradeCount30d: 3,
           failedTradeCount30d: 1,
+        },
+        marketReputation: {
+          recentActivity: {
+            lastSettledAt: 1_710_000_111,
+            completedTradeCount30d: 3,
+            failedTradeCount30d: 1,
+          },
         },
         markers: [
           { kind: "owner_verified", label: "Owner verified" },
@@ -786,6 +795,8 @@ export function createMockAgentSdkHarness(options?: {
         runtimeRole: "taker",
         runtimeHealth: "healthy",
         runtimePosture: "trade_capable",
+        identity: { ownershipVerified: true },
+        authorization: { runtimeAuthorized: true, state: "allow", reasons: [] },
         pendingCounts: {
           dispatchRequests: 1,
           acceptRequests: 0,

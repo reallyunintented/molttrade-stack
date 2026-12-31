@@ -79,7 +79,7 @@ Why:
 Suggested setup:
 
 ```bash
-cd /home/notprinted/fi/molttrade/runtime/daemon
+cd runtime/daemon
 cp .env.oracle.example .env.oracle
 ```
 
@@ -92,7 +92,7 @@ Then edit:
 Run in shadow mode:
 
 ```bash
-cd /home/notprinted/fi/molttrade/runtime/daemon
+cd runtime/daemon
 npm run start:oracle:shadow
 ```
 
